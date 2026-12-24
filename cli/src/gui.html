@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KrosPlus</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f5f2; --card: #fff; --ink: #1d1c1a; --muted: #6b6862; --line: #e2dfd8; --accent: #b5561c; --ok: #2f7d32; --warn: #a86a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #17171a; --card: #212126; --ink: #ecebe8; --muted: #a09d97; --line: #34343b; --accent: #e9823f; --ok: #6cc070; --warn: #e0a33a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 640px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
+  h2 { font-size: 15px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .state { font-weight: 600; }
+  .state.ok { color: var(--ok); } .state.warn { color: var(--warn); }
+  .path { color: var(--muted); font-size: 13px; word-break: break-all; margin-top: 4px; }
+  .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  button { font: inherit; padding: 8px 16px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  label.feature { display: grid; grid-template-columns: 22px 1fr; gap: 2px 10px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  label.feature:first-of-type { border-top: 0; }
+  label.feature input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+  .title { font-weight: 600; } .help { grid-column: 2; color: var(--muted); font-size: 13.5px; }
+  .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  .error { color: #c62828; margin-top: 10px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>KrosPlus</h1>
+  <p class="sub">An overlay for Krosmaga: choose what it shows during your matches.</p>
+
+  <section>
+    <h2>Install</h2>
+    <div class="state" id="state">Checking…</div>
+    <div class="path" id="path"></div>
+    <div class="row">
+      <button class="primary" id="install">Install</button>
+      <button id="uninstall">Uninstall</button>
+    </div>
+    <div class="error" id="error" hidden></div>
+  </section>
+
+  <section id="sound" hidden>
+    <h2>Sound</h2>
+    <div class="state" id="soundState"></div>
+    <p class="note">On macOS a game update sometimes removes the plugin the game's audio goes through, and the game
+      turns silent. KrosPlus keeps a copy of it while it is in place, and puts it back.</p>
+    <div class="row"><button id="fixSound" hidden>Fix sound</button></div>
+  </section>
+
+  <section>
+    <h2>Features</h2>
+    <div id="features"></div>
+    <p class="note">Changes apply while the game runs, within two seconds. In a match, F9 opens the same switches.</p>
+  </section>
+
+  <div class="row"><button id="quit">Quit</button></div>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get("t");
+const $ = id => document.getElementById(id);
+
+async function call(method, path, body) {
+  const res = await fetch(path, { method, headers: { "X-KrosPlus-Token": token, "Content-Type": "application/json" },
+                                  body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "failed");
+  return data;
+}
+
+function render(s) {
+  $("error").hidden = true;
+  const state = $("state");
+  state.textContent = s.summary.charAt(0).toUpperCase() + s.summary.slice(1) + (s.gameRunning ? " · Krosmaga is running" : "");
+  state.className = "state " + (s.installed && s.upToDate ? "ok" : "warn");
+  $("path").textContent = s.dataDir;
+  $("install").textContent = s.installed && s.upToDate ? "Reinstall" : s.installed ? "Update" : "Install";
+  $("install").disabled = $("uninstall").disabled = s.gameRunning;
+  $("install").title = $("uninstall").title = s.gameRunning ? "Quit Krosmaga first" : "";
+  $("uninstall").hidden = !s.installed;
+  $("sound").hidden = !s.sound.applies;
+  $("soundState").textContent = s.sound.summary.charAt(0).toUpperCase() + s.sound.summary.slice(1);
+  $("soundState").className = "state " + (s.sound.pluginPresent && !s.sound.lastLaunchSilent ? "ok" : "warn");
+  $("fixSound").hidden = s.sound.pluginPresent;
+  const box = $("features");
+  box.replaceChildren(...s.features.map(f => {
+    const label = document.createElement("label"); label.className = "feature";
+    const input = document.createElement("input"); input.type = "checkbox"; input.checked = f.on;
+    input.addEventListener("change", () => act("POST", "/api/features", { [f.key]: input.checked }));
+    const title = document.createElement("span"); title.className = "title"; title.textContent = f.title;
+    const help = document.createElement("span"); help.className = "help"; help.textContent = f.help;
+    label.append(input, title, help);
+    return label;
+  }));
+}
+
+async function act(method, path, body) {
+  try { render(await call(method, path, body)); }
+  catch (e) { $("error").textContent = e.message; $("error").hidden = false; }
+}
+
+$("install").onclick = () => act("POST", "/api/install");
+$("uninstall").onclick = () => act("POST", "/api/uninstall");
+$("fixSound").onclick = () => act("POST", "/api/fix-sound");
+$("quit").onclick = async () => { await call("POST", "/api/quit").catch(() => {}); document.body.innerHTML = "<main><h1>KrosPlus</h1><p class='sub'>Closed. You can close this tab.</p></main>"; };
+act("GET", "/api/status");
+setInterval(() => act("GET", "/api/status"), 5000);
+</script>
+</body>
+</html>

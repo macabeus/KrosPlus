@@ -1,0 +1,153 @@
+# KrosPlus
+
+An overlay for [Krosmaga](https://www.krosmaga.com/) that shows, during your matches, what you
+could otherwise only keep track of on paper, and keeps your matches so you can watch them again.
+Each feature can be turned on or off.
+
+| Feature | What it shows |
+|---|---|
+| **Deck tracker** | Click your pile (or press **F7**): the cards left in it, the chance that the next card is a minion or a spell, and the minions put back on top (Paws Off) or at the bottom (crossed the border). |
+| **Opponent hand tags** | A tag on each card in the opponent's hand: the turn it was drawn, and what it is when that is public (a Curse from a prism, a Jiji Hair from Jiji, an Orb from a NECRO minion, a card that came back from the board, Felinor's and Remus' dice, Orb fusions). **F8** hides it. |
+| **Revealed cards** | Those known cards drawn face up in the opponent's hand, with a large copy when you hover one. |
+| **Opponent pile** | Their pile size, and the minions they will draw next or last. |
+| **AI note** | "AI" beside the opponent's name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
+| **Hand counter** | The number of cards in your hand. |
+| **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query: [Match history](docs/match-history.md). |
+| **Replays** | A button in the main menu's top bar opens your past matches; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. |
+
+![A match with KrosPlus: the opponent's hand tags at the top left, your pile at the right](docs/images/overlay.jpg)
+
+KrosPlus only uses what both players have already seen. It cannot show the cards the opponent
+draws: the server never sends them. It sends nothing to the server and changes none of the game's
+files except the two lists Unity reads at startup (see [How it works](docs/how-it-works.md)).
+Replays run inside the game alone: no server, no change to your system.
+
+> **Unofficial.** KrosPlus is not made or endorsed by Ankama. Modifying the game client may go
+> against Ankama's terms of use; using it, on a ranked account or not, is your decision and your
+> risk.
+
+## Install
+
+Download `krosplus` for your system from the [Releases](https://github.com/macabeus/KrosPlus/releases)
+page (or [build it](docs/building.md)), quit Krosmaga, then:
+
+```sh
+krosplus install
+```
+
+It finds the game through the Ankama Launcher. If it does not, pass the folder:
+`krosplus install --game-dir "/Applications/Ankama/Krosmaga"` (macOS) or
+`krosplus install --game-dir "C:\Users\you\AppData\Local\Ankama\Games\krosmaga"` (Windows).
+
+Start Krosmaga: the overlay appears in your matches. A game update (or a launcher repair) undoes
+the install; `krosplus status` tells you, and `krosplus install` puts it back.
+
+- **macOS:** the downloaded file is not signed. Make it runnable with
+  `chmod +x krosplus-macos-arm64 && xattr -d com.apple.quarantine krosplus-macos-arm64`
+  (use `-x64` on an Intel Mac).
+- **Windows:** SmartScreen may warn about an unknown publisher: *More info → Run anyway*.
+
+## Choose the features
+
+In a match, press **F9**: a checkbox per feature. Or, from a terminal (the game may be running;
+the change applies within two seconds):
+
+```sh
+krosplus list                          # the features and what each does
+krosplus disable revealedFaces aiNote  # turn some off
+krosplus enable all                    # turn everything back on
+krosplus status                        # installed? which features are on?
+```
+
+Or open the same controls in your browser:
+
+```sh
+krosplus gui
+```
+
+| Key | In a match |
+|---|---|
+| F7 | Your pile (or click it) |
+| F8 | Hide or show the opponent hand tags |
+| F9 | KrosPlus settings |
+
+## Fix the game's sound (macOS)
+
+A Krosmaga update sometimes leaves out `fmodstudio.bundle`, the plugin all of the game's audio
+goes through, and the game is silent from then on. KrosPlus can put it back:
+
+```sh
+krosplus fix-sound
+```
+
+(or **Fix sound** in `krosplus gui`). The plugin is Ankama's, so KrosPlus does not ship it.
+Instead, every time `krosplus` runs while the plugin is in place, it keeps a copy in
+`~/Library/Application Support/KrosPlus`; `fix-sound` restores that copy. So run
+`krosplus install` (or `status`) once while your sound works. Without a copy, `fix-sound` looks
+for another Krosmaga copy on your Mac, or takes one you point it to:
+`krosplus fix-sound --from "/path/to/backup/Krosmaga.app"`. The Ankama Launcher's *Repair* may
+bring it back too.
+
+`krosplus status` tells you when the plugin is missing, or when the game's log shows that the
+last launch had no sound.
+
+## Match history and replays
+
+![The match history in the main menu, with a Replay button for each match](docs/images/match-history.jpg)
+
+In the main menu, the round-arrow button beside the settings button opens your match history:
+date, mode, gods, opponent, result, turns and length of each match. **Replay** plays the match
+again from your side, through the game's own spectator view: every card, move and attack as it
+happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A bar at the top pauses it (or press Space), changes the speed, or leaves; the game
+menu's *Stop watching* leaves too. The overlay works in a replay as in the match: the opponent's
+hand tags and known cards, the hand counter, and your pile (F7), counted from the deck you played
+that match with. You stay connected (chat, friends) while you watch; your friends
+see you in the menu as before.
+
+Matches are saved from the moment KrosPlus is installed. A match you rejoined after a disconnection
+is kept for analysis but cannot be replayed.
+
+The history is a SQLite file, `~/Library/Application Support/KrosPlus/matches.db` on macOS and
+`%APPDATA%\KrosPlus\matches.db` on Windows. [docs/match-history.md](docs/match-history.md)
+describes its tables, with example questions; from a terminal:
+
+```sh
+krosplus history                                    # your last matches
+krosplus query "SELECT opponent_god, result, COUNT(*) FROM matches GROUP BY 1, 2"
+```
+
+To review your play, [analysis/](analysis/README.md) has Python scripts (standard library only)
+that write a readable turn-by-turn log of each match, your win rates by opponent god and by who
+went first, and the turns where AP or cards were wasted:
+
+```sh
+python3 analysis/analyze.py
+```
+
+## Uninstall
+
+```sh
+krosplus uninstall
+```
+
+Your feature choices stay in `KrosPlus.json` beside the game, in case you install again, and your
+match history stays in `matches.db` (delete it yourself if you want it gone).
+
+## For coding agents
+
+[AGENTS.md](AGENTS.md) lists the steps to install and configure KrosPlus from a terminal, with the
+`--json` output to check each step, and how to read the match history to help the player improve.
+
+## Compatibility
+
+Built for Krosmaga 1.17.7 (Unity 2022.3, Mono), for macOS and Windows. On Windows 11 the installer
+finds the game, installs, updates and uninstalls, the overlay loads (`[KrosPlus] loaded` in the
+log) and its F9 panel and switches work; a whole match with the overlay has so far been played on
+macOS only. Match history and replays have been checked on macOS (record, replay to the end,
+pause, speed, leave, then play on); on Windows they use the system's `winsqlite3.dll` and are not
+checked yet. Reports welcome.
+
+## License
+
+[MIT](LICENSE). Krosmaga, its cards and art belong to Ankama. This repository holds none of the
+game's files; the screenshots in `docs/images/` show the game only to illustrate KrosPlus.

@@ -1,0 +1,165 @@
+# Match history
+
+With the **Match history** feature on (it is by default), KrosPlus saves every match you play or
+watch in a SQLite file on your computer:
+
+| System | File |
+|---|---|
+| macOS | `~/Library/Application Support/KrosPlus/matches.db` |
+| Windows | `%APPDATA%\KrosPlus\matches.db` |
+
+The file stays on your computer: KrosPlus sends it nowhere. It holds your opponents' nicknames,
+because the game shows them; keep that in mind before you share it.
+
+The game uses it for **replays** (the round-arrow button in the main menu's top bar). You, or a
+coding agent, can use it to study your matches:
+
+```sh
+krosplus history                 # the last 20 matches
+krosplus query "SELECT my_god, result, COUNT(*) FROM matches GROUP BY 1, 2"
+krosplus query --json "..."      # rows as JSON
+sqlite3 ~/Library/Application\ Support/KrosPlus/matches.db   # any SQLite tool works too
+```
+
+`krosplus query` opens the file read-only. The game writes to it while it runs, a few rows at a
+time; reading at the same time is fine.
+
+## Tables
+
+### `matches`: one row per match
+
+| Column | |
+|---|---|
+| `id` | Match id (the start time, in Unix milliseconds) |
+| `started_at`, `ended_at` | UTC, ISO 8601 |
+| `duration_s` | Seconds from the start to the end of the match |
+| `game_type` | `RandomRanked`, `RandomUnranked`, `VersusIa` (Training), `Friendly`, `Draft`, `DungeonRoom`, the hidden-AI variants... |
+| `my_index` | Your player index in the messages and events |
+| `my_god`, `opponent_god` | `Ecaflip`, `Iop`, `Sram`... |
+| `opponent_name` | `nickname#tag` |
+| `opponent_is_ai` | 1 against the AI: Training, god unlocks, tutorials, and the ranked or casual matches the server gives a hidden AI |
+| `my_level`, `opponent_level` | Account levels shown at the start |
+| `first_player` | `me` or `opponent` |
+| `result` | `win`, `lose`, `draw`, `cancelled`; NULL when the match did not finish (the game closed) |
+| `end_reason` | The server's reason: `DofusDestroyed`, `NoMoreCard`, `PlayerResign`, `PlayerDisconnected` |
+| `turns` | The last turn number reached |
+| `rank_level_before`, `rank_level_after`, `rank_xp_before`, `rank_xp_after`, `ladder_before`, `ladder_after` | Ranked matches: the rank update the server sends after the match |
+| `deck_name`, `deck_cards` | The deck you chose, as JSON `[{"id":..,"name":..,"count":..}]` (not for watched matches) |
+| `deck_id` | That deck's id in the game (a GUID): stays the same when you edit the deck |
+| `board` | The board's background |
+| `watched` | 1 for a match you watched as a spectator |
+| `rejoined` | 1 when the recording started or resumed after a reconnection: some messages are missing, so it cannot be replayed |
+| `replayable` | 1 when it can be replayed |
+| `client_version`, `krosplus_version` | |
+
+### `events`: what happened, decoded
+
+One row per game event the client executed, in order. These are the same events the game animates:
+cards moving, cards played, damage, minions moving, action points, turn starts...
+
+| Column | |
+|---|---|
+| `match_id`, `seq` | The match, and the event's order in it |
+| `t_ms` | Milliseconds since the start |
+| `turn` | Turn number, as the game shows it: each player has a turn 1, a turn 2... (`side` tells whose) |
+| `side` | Whose turn it was: `me` or `opponent` |
+| `type` | The event, without the `Event` suffix: `CardMoved`, `CardPlayed`, `CardToBePlayed`, `Damage`, `FightObjectMoved`, `NewSummon`, `TurnStarted`, `ActionPointsUsed`, `DofusRevealed`... |
+| `actor` | `me` or `opponent`: the player the event concerns, when it has one |
+| `card_id`, `card_name` | The card the event is about, when it names one |
+| `from_loc`, `to_loc` | `CardMoved` only, from your side: `OwnPile`, `OwnHand`, `OwnGraveyard`, `OpponentPile`, `OpponentHand`, `OpponentGraveyard`, `Playground`, `Nowhere`... |
+| `parent_type` | The event this one happened inside, if any (a `CardMoved` inside a `CardFusion`...) |
+| `data` | JSON with every field of the event; card ids also come with their names (`TradingCardName`...) |
+
+You only see what your client saw: the cards the opponent draws are hidden (`card_id` NULL for an
+opponent draw) until they are played or revealed.
+
+### `messages`: the raw match
+
+The messages of the match, in order: the C# class of the game's protocol (`type`), the time
+(`t_ms`), the turn, `dir` (`server`, or `client` for what the game sent: only your mulligan
+choice, `MulliganChoiceCmd`, kept so its time tells how long the mulligan took and replays show
+which cards you marked), the message as protobuf (`data`, what replays are played from) and the same
+message as JSON (`json`). The JSON uses the protocol's field names (camelCase) and enum names
+(`RANDOM_RANKED`, `TURN_STARTED`); a field that is not set, and an empty list, is left out.
+
+```sql
+-- The action points of each of your turns in the last match
+SELECT json_extract(json, '$.turn'), json_extract(json, '$.realActionPoints')
+FROM messages WHERE match_id = (SELECT MAX(id) FROM matches)
+  AND type LIKE '%.StartOfTurnEvent' AND json_extract(json, '$.playerIndex') = (SELECT my_index FROM matches WHERE id = match_id);
+```
+
+Replays play only the `server` rows.
+
+```sql
+-- Seconds you took over each mulligan
+SELECT c.match_id, (c.t_ms - s.t_ms) / 1000.0 AS seconds, json_extract(c.json, '$.cardIds') AS replaced
+FROM messages c JOIN messages s ON s.match_id = c.match_id AND s.type LIKE '%.MulliganStartEvent'
+WHERE c.dir = 'client' AND c.type LIKE '%.MulliganChoiceCmd';
+```
+
+`GameEventsEvent` holds the server's game events with numbered fields (`int1`, `uint1`,
+`location1`...); `events` has the same events decoded by the client, which is easier to read.
+
+When the connection drops in the middle of a match and the server offers to resume it, its
+`SessionCreationResult` (with `reconnection` set, without the session id) is saved as a marker.
+If the game resumed, the server goes on and first sends the end of its last batch of events
+again; if it logged in again instead, a `ReconnectionGlobalInfoEvent` for the match comes next.
+Access tokens and the connection's login messages are never saved.
+
+### `account`: the last login
+
+One row per message, replaced at every login: `PlayerAccountLoadedEvent` (your decks, kamas,
+rank), `ListCollectionCardsEvent` (your collection: card ids by copies owned) and
+`PlayerGodStatisticsLoadedEvent` (games and wins per god), as JSON, with `received_at`.
+
+### `cards`
+
+Every card of the game, written each time the game starts (at the main menu), so the history can
+be read without the game: `id` (the trading card id messages and events use), `data_id` (shared by
+the printings of one card, foils included), `name` and `text` (in the game's language, the text
+without markup), `type` (`Summon`, `Spell`, `Aoe`, `Dofus`...), `cost`, `attack`, `life`, `mp`,
+`rarity` (`common`, `uncommon`, `rare`, `krosmic`, `infinite`), `god` (NULL for a neutral card),
+`families` (a summon's families), `token` and `collectible` (1 when it can be in a deck).
+
+### `gods`
+
+`id` and `name` of each god, as `godId` gives it in messages (`Sacrieur` is the game's own name
+for the Sacrier).
+
+### `meta`
+
+`schema_version` (now 1) and a short description of the file. A newer KrosPlus upgrades an older
+file in place when the game starts, keeping every match. A KrosPlus older than the file leaves it
+untouched and saves nothing (the log says to update KrosPlus); the analysis scripts warn about a
+layout newer than they know.
+
+## Example questions
+
+```sql
+-- Win rate by opponent god
+SELECT opponent_god, COUNT(*) AS games, ROUND(AVG(result = 'win') * 100) AS win_pct
+FROM matches WHERE result IN ('win', 'lose') GROUP BY opponent_god ORDER BY games DESC;
+
+-- Going first or second
+SELECT first_player, ROUND(AVG(result = 'win') * 100) AS win_pct, COUNT(*)
+FROM matches WHERE result IN ('win', 'lose') GROUP BY first_player;
+
+-- The cards you played, and the win rate of the matches you played them in
+SELECT e.card_name, COUNT(DISTINCT e.match_id) AS matches,
+       ROUND(AVG(m.result = 'win') * 100) AS win_pct
+FROM events e JOIN matches m ON m.id = e.match_id
+WHERE e.type = 'CardPlayed' AND e.actor = 'me' AND m.result IN ('win', 'lose')
+GROUP BY e.card_name ORDER BY matches DESC;
+
+-- What the opponent played, turn by turn, in your last match
+SELECT turn, card_name FROM events
+WHERE match_id = (SELECT MAX(id) FROM matches) AND type = 'CardPlayed' AND actor = 'opponent'
+ORDER BY seq;
+
+-- Your opening hand (after the mulligan) in each match
+SELECT match_id, GROUP_CONCAT(card_name, ', ') FROM events
+WHERE type = 'CardMoved' AND to_loc = 'OwnHand' AND turn <= 1 GROUP BY match_id;
+```
+
+Use `PRAGMA table_info(events)` and `SELECT DISTINCT type FROM events` to explore what is there.

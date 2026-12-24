@@ -1,0 +1,157 @@
+# How KrosPlus works
+
+## Loading into the game
+
+Krosmaga is a Unity 2022.3 game built with Mono, so its code is ordinary .NET assemblies in the
+data folder's `Managed/` directory. `krosplus install` makes three changes there:
+
+1. copies `KrosPlus.dll` into `Managed/`;
+2. adds `"KrosPlus.dll"` (type 16, a user assembly) to `ScriptingAssemblies.json`, the list of
+   assemblies Unity loads;
+3. adds `KrosPlus.Bootstrap.Init` to `RuntimeInitializeOnLoads.json`, the methods Unity calls at
+   startup.
+
+None of Ankama's files are changed beyond those two lists, and the first install keeps a copy of
+each (`*.krosplus-backup`). A game update or a launcher repair rewrites the lists, which unloads
+KrosPlus until the next `krosplus install`. The game's log (macOS:
+`~/Library/Logs/Ankama/Krosmaga/Player.log`, Windows:
+`%USERPROFILE%\AppData\LocalLow\Ankama\Krosmaga\Player.log`) shows `[KrosPlus] loaded` when it
+is active.
+
+The Windows game is a 32-bit Mono build whose assemblies differ from the macOS ones; the same
+`KrosPlus.dll`, compiled against the macOS assemblies, loads in both, since it binds to the
+game's types by name.
+
+The installer finds the game through the Ankama Launcher's records: `games.json` of Launcher 2
+(`zaap2`), or `release.json` of the older launcher (`zaap`), then the usual install folders.
+An IL2CPP build (with `GameAssembly.dll`) cannot load .NET assemblies; the installer refuses it.
+
+## Watching the match
+
+At startup KrosPlus wraps each executor in the game's `GameEventLogic.m_executors` (81 event
+types). The wrapper looks at each event, then calls the game's own executor unchanged. Nothing is
+sent to the server, and the game's handling of an event is the same with or without KrosPlus.
+
+- **Your pile** is your deck list, minus the opening hand after the mulligan, minus every card that
+  left the pile, plus every card put back into it. If the total differs from the game's own count,
+  the panel says so.
+- **The opponent's hand** is keyed by card instance id. Each card move names the card whose effect
+  caused it, so a Curse from a Curse prism, a Jiji Hair from Jiji or an Orb from a NECRO minion is
+  known. `mod/src/Gifts.g.cs` lists the sources that always give the same card. Felinor's and
+  Remus' cards follow from the throw that is the parent of the move: Felinor's die gives the Ecaflip
+  Die on 1 and the Loaded Die on 2; Remus' coin gives the Crook Die on 1 and Cheating on 2 (the
+  reverse of its card text, as every identified gift in the recordings shows). Three Orbs fusing into a Golden Orb,
+  and two Golden Orbs into the Necronomigore, are followed too.
+- **Minions put back into a deck** keep their instance id: one that crosses the border or charges
+  goes to the bottom of its owner's deck, one sent back by Paws Off goes on top. The later draw of
+  that card, hidden for the opponent, is named.
+- **The AI note** reads `FightInfo.OpponentIsIA` and the match type (the hidden-AI ranked and
+  unranked queues).
+
+The server never sends the cards an opponent draws, so KrosPlus cannot show them. Everything it
+shows was public at some point in the match.
+
+What it knows about the current match is saved every second to `KrosPlus-match.txt` in the game's
+persistent data folder, so a rejoin (after a disconnect or a restart) keeps the opponent's known
+cards.
+
+## Recording matches
+
+The game reads every server message through one object, `OmgMain.Connection` (an
+`OmgServerConnection`). Its frames register *message processors* on it; a processor returns true
+when it took the message. KrosPlus registers one more that records the message and always returns
+false, so it takes nothing away from the game. Messages no frame took are offered again on later
+frames; the recorder remembers the objects it already saved.
+
+What the game sends goes through the connection's codec (`m_codec`), which turns each message into
+bytes. KrosPlus puts a wrapper around it that hands every message to the game's own codec
+unchanged, and keeps a copy of one of them: the player's mulligan choice (`MulliganChoiceCmd`). The
+copy is saved on the next frame, on the main thread, like the server's messages.
+
+A match starts at `GameStartedEvent` (or `ReconnectionGlobalInfoEvent` on a rejoin) and ends ten
+seconds after `GameFinishedEvent`, so the rank update that follows is in it. Each message is saved
+as protobuf and as JSON, with its class name, time and turn. The executor wrapper above also saves every game
+event, decoded, with the card names. Writes go through a background thread in small transactions
+(SQLite in WAL mode), so the game never waits for the disk.
+
+SQLite is the copy macOS (`/usr/lib/libsqlite3.dylib`) and Windows 10/11 (`winsqlite3.dll`)
+already have; KrosPlus ships no native code. `mod/src/Sqlite.cs` is a small binding to it, shared
+with the `krosplus history` and `query` commands. [Match history](match-history.md) describes the
+tables.
+
+## Replays
+
+A replay plays the saved messages to the game itself, through its spectator mode, without any
+server:
+
+1. `ReplayConnection` is a subclass of `OmgServerConnection` with its own `Awake`, `Start` and
+   `Update`, so Unity never runs the base ones: it does not make itself the game connection,
+   creates no global frames, opens no socket and sends no heartbeat. Its codec and transport are
+   replaced by stubs: whatever the game writes to it stays in memory.
+2. KrosPlus sets `OmgMain.Connection` to it and goes to `ReplayFightState`, a `FightState` with
+   `IsSpectator` set. The fight's frames are created on the replay connection. The real connection
+   stays open beside it for chat and friends. The state reports the chat status it had in the menu,
+   so nothing about the replay reaches the server.
+3. The saved messages go to the frames one at a time, in order. The next one waits until the game
+   has played the previous one (its sequencer queue is empty and no game event is executing),
+   then for the time that separated them in the match, cut to 1.2 s. A message no frame takes yet
+   (its frame is still loading) is offered again until one takes it. Speed and pause are
+   `Time.timeScale`, so animations and waits follow them.
+4. The replay ends with the match (the fight's end hook is replaced to go back to the main menu),
+   on *Stop watching* (the `StopWatchingCmd` the client writes is seen by the stub codec), or if
+   the game leaves the fight or the real connection drops. `OmgMain.Connection` is then the real
+   connection again, before the next screen creates its frames.
+
+The overlay follows a replay like a live match: the game runs the same events, and the replay is
+watched from the recorded player's side. Two things differ. The pile is counted from the deck
+saved with the match (`deck_cards`), not the one selected in the menu, and the tracker does not
+write its state file, which keeps a live match's state for a reconnection.
+
+Only the match's own messages are replayed: rank, quest, chat and reward messages are left out, and
+the end-of-match result handlers are emptied, as for a spectator.
+
+## The UI
+
+The replay button is a copy of the game's settings button in the top bar (frame, hover and press
+pictures, click sound), with KrosPlus' icon, drawn at startup, in place of the gear. The history
+table and the replay bar reuse the parts of the game's confirmation popup (`PopupInfoUI`, loaded
+from the game's resources as the game does): its framed window, its blue and pink buttons, and its
+fonts (Bernard MT Condensed for titles, Roboto Condensed for text). Copies keep the game's look,
+animations and sounds; the game's other scripts are removed from them and their saved click
+handlers switched off, so they only do what KrosPlus asks.
+
+## The sound fix (macOS)
+
+Krosmaga plays all of its audio through FMOD, loaded from `Krosmaga.app/Contents/PlugIns/fmodstudio.bundle`.
+Some updates by the launcher have left that bundle out; the game then logs
+`could not load library ... fmodstudio` at startup and stays silent. The game's sound files
+(`StreamingAssets/FMODBanks`) are still there, so putting the bundle back is enough.
+
+Every `krosplus` command that finds the game with the plugin in place keeps a copy of it in
+`~/Library/Application Support/KrosPlus/fmodstudio.bundle` (replaced when an update changes the
+plugin), with the game version it came from. `krosplus fix-sound` restores, in order of
+preference: a bundle given with `--from`, that copy, or another Krosmaga.app's bundle found by
+Spotlight. Bundles of other games are never used: their FMOD version may differ. The copy keeps
+the files' permissions and the bundle's code signature.
+
+## Settings
+
+`KrosPlus.json` beside `KrosPlus.dll`:
+
+```json
+{
+  "features": {
+    "deckTracker": true,
+    "opponentHand": true,
+    "revealedFaces": true,
+    "opponentPile": true,
+    "aiNote": true,
+    "handCounter": true,
+    "matchHistory": true,
+    "replays": true
+  }
+}
+```
+
+The mod reads it again whenever it changes (checked every two seconds); the F9 panel writes it. A
+missing key means on.

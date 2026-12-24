@@ -1,0 +1,30 @@
+namespace KrosPlus.Cli;
+
+// The mod's features. Keep the keys in step with mod/src/Settings.cs.
+public sealed record Feature(string Key, string Title, string Help);
+
+public static class Features
+{
+    public static readonly IReadOnlyList<Feature> All = new[]
+    {
+        new Feature("deckTracker", "Deck tracker",
+            "Click your pile or press F7: the cards left in it, the next-card odds, and minions put back on top or at the bottom."),
+        new Feature("opponentHand", "Opponent hand tags",
+            "A tag on each card in the opponent's hand: turn drawn, Curses, cards given by public effects, Orb fusions. F8 hides it."),
+        new Feature("revealedFaces", "Revealed cards",
+            "Known cards in the opponent's hand drawn face up, with a large copy on hover. Needs the opponent hand tags."),
+        new Feature("opponentPile", "Opponent pile",
+            "Their pile size, and the minions they will draw next (Paws Off) or last (crossed the border)."),
+        new Feature("aiNote", "AI note",
+            "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included."),
+        new Feature("handCounter", "Hand counter",
+            "The number of cards in your hand, left of the hand."),
+        new Feature("matchHistory", "Match history",
+            "Saves every match on this computer (matches.db), for replays and for your own analysis. See: krosplus history"),
+        new Feature("replays", "Replays",
+            "A button in the main menu's top bar: your past matches, and a Replay button to watch one again."),
+    };
+
+    public static Feature? Find(string key) =>
+        All.FirstOrDefault(f => string.Equals(f.Key, key, StringComparison.OrdinalIgnoreCase));
+}

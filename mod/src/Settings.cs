@@ -1,0 +1,116 @@
+// Which KrosPlus features are on. Kept in KrosPlus.json beside KrosPlus.dll (the game's Managed
+// folder), so the installer, its GUI and the in-game panel (F9) all change the same file. The
+// file is checked every two seconds: a change made outside the game applies without a restart.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using UnityEngine;
+
+namespace KrosPlus
+{
+    public sealed class Feature
+    {
+        public string Key, Title, Help;
+        public bool On;
+    }
+
+    public static class Settings
+    {
+        // Keep the keys in step with cli/Features.cs.
+        public static readonly List<Feature> All = new List<Feature>
+        {
+            new Feature { Key = "deckTracker", Title = "Deck tracker", On = true,
+                Help = "Click your pile or press F7: the cards left in it, the next-card odds, and minions put back on top or at the bottom." },
+            new Feature { Key = "opponentHand", Title = "Opponent hand tags", On = true,
+                Help = "A tag on each card in the opponent's hand: turn drawn, Curses, cards given by public effects, Orb fusions. F8 hides it." },
+            new Feature { Key = "revealedFaces", Title = "Revealed cards", On = true,
+                Help = "Known cards in the opponent's hand drawn face up, with a large copy on hover." },
+            new Feature { Key = "opponentPile", Title = "Opponent pile", On = true,
+                Help = "Their pile size, and the minions they will draw next (Paws Off) or last (crossed the border)." },
+            new Feature { Key = "aiNote", Title = "AI note", On = true,
+                Help = "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included." },
+            new Feature { Key = "handCounter", Title = "Hand counter", On = true,
+                Help = "The number of cards in your hand, left of the hand." },
+            new Feature { Key = "matchHistory", Title = "Match history", On = true,
+                Help = "Saves every match on this computer (matches.db), for replays and for your own analysis." },
+            new Feature { Key = "replays", Title = "Replays", On = true,
+                Help = "A button in the main menu's top bar: your past matches, and a Replay button to watch one again." },
+        };
+
+        public static bool DeckTracker => Get("deckTracker");
+        public static bool OpponentHand => Get("opponentHand");
+        public static bool RevealedFaces => Get("revealedFaces");
+        public static bool OpponentPile => Get("opponentPile");
+        public static bool AiNote => Get("aiNote");
+        public static bool HandCounter => Get("handCounter");
+        public static bool MatchHistory => Get("matchHistory");
+        public static bool Replays => Get("replays");
+
+        static bool Get(string key) { var f = All.Find(x => x.Key == key); return f == null || f.On; }
+
+        static string path;
+        static DateTime stamp;
+        static float nextPoll;
+
+        public static string FilePath
+        {
+            get
+            {
+                if (path != null) return path;
+                string dir = null;
+                try { dir = Path.GetDirectoryName(typeof(Settings).Assembly.Location); } catch { }
+                if (string.IsNullOrEmpty(dir)) dir = Application.persistentDataPath;
+                return path = Path.Combine(dir, "KrosPlus.json");
+            }
+        }
+
+        // Reads the file when it changed since the last read. Unknown keys are ignored and missing
+        // ones keep their value, so an older or newer file still works.
+        public static void Poll()
+        {
+            if (Time.unscaledTime < nextPoll) return;
+            nextPoll = Time.unscaledTime + 2f;
+            try
+            {
+                if (!File.Exists(FilePath)) return;
+                var t = File.GetLastWriteTimeUtc(FilePath);
+                if (t == stamp) return;
+                stamp = t;
+                Parse(File.ReadAllText(FilePath));
+                Debug.Log("[KrosPlus] settings: " + string.Join(", ", All.Select(f => f.Key + "=" + f.On)));
+            }
+            catch (Exception e) { Debug.LogWarning("[KrosPlus] settings: " + e.Message); }
+        }
+
+        public static void Parse(string json)
+        {
+            foreach (Match m in Regex.Matches(json, "\"(\\w+)\"\\s*:\\s*(true|false)"))
+            {
+                var f = All.Find(x => x.Key == m.Groups[1].Value);
+                if (f != null) f.On = m.Groups[2].Value == "true";
+            }
+        }
+
+        public static string ToJson()
+        {
+            var sb = new StringBuilder("{\n  \"features\": {\n");
+            for (int i = 0; i < All.Count; i++)
+                sb.Append("    \"").Append(All[i].Key).Append("\": ").Append(All[i].On ? "true" : "false").Append(i + 1 < All.Count ? ",\n" : "\n");
+            return sb.Append("  }\n}\n").ToString();
+        }
+
+        public static void Save()
+        {
+            try
+            {
+                File.WriteAllText(FilePath, ToJson());
+                stamp = File.GetLastWriteTimeUtc(FilePath);
+            }
+            catch (Exception e) { Debug.LogWarning("[KrosPlus] settings: " + e.Message); }
+        }
+    }
+}

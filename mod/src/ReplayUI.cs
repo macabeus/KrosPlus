@@ -1,0 +1,585 @@
+// The replay UI, built from the game's own parts so it looks like the rest of the game:
+//
+//  * a round-arrow button in the top bar, beside the game's settings button (a copy of it), shown
+//    in the main menu;
+//  * the match history table, framed like the game's menus, with a Replay button on each match;
+//  * during a replay, a small bar: turn, pause, speed, leave.
+//
+// Copies keep the game's look (sprites, fonts, colours, hover and click animations) but lose the
+// game's scripts, so they do nothing but what KrosPlus asks.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Reflection;
+using Assets.Code.Game.Main;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace KrosPlus
+{
+    public class ReplayUI : MonoBehaviour
+    {
+        static readonly BindingFlags Field = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+        GameObject topButton, canvasRoot, table, bar;
+        RectTransform rowsContent;
+        Text barTurn, barPause, footer, message;
+        readonly List<Text> speedLabels = new List<Text>();
+        GameMenuUI gameMenu;
+        Font font;
+        Sprite iconSprite;
+        bool looked;
+        float nextLook;
+
+        // ---- every frame -------------------------------------------------------------------
+
+        void Update()
+        {
+            try
+            {
+                var state = MainStateMachine.Instance != null ? MainStateMachine.Instance.CurrentState : null;
+                bool inMenu = state is MainMenuState && !Replayer.Active && Settings.Replays;
+                if (inMenu || Replayer.Active) EnsureLook();
+
+                if (inMenu && topButton == null) MakeTopButton();
+                if (topButton != null && topButton.activeSelf != inMenu) topButton.SetActive(inMenu);
+                if (!inMenu && table != null && table.activeSelf) table.SetActive(false);
+
+                bool showBar = Replayer.Active && OmgMain.FrontGameUI != null;
+                if (showBar && bar == null) MakeBar();
+                if (bar != null && bar.activeSelf != showBar) bar.SetActive(showBar);
+                if (showBar) RefreshBar();
+
+                if (table != null && table.activeSelf && Input.GetKeyDown(KeyCode.Escape)) table.SetActive(false);
+                if (Replayer.Active && Input.GetKeyDown(KeyCode.Space)) Replayer.TogglePause();
+            }
+            catch (Exception e)
+            {
+                if (Time.unscaledTime > nextLook) { nextLook = Time.unscaledTime + 10f; Debug.LogWarning("[KrosPlus] replay ui: " + e); }
+            }
+        }
+
+        // ---- the game's look ---------------------------------------------------------------
+
+        // Parts of the game's own confirmation popup (PopupInfoUI): its framed window, its blue
+        // and pink buttons and its fonts. The prefab is loaded from the game's resources, as the
+        // game does, and only copied.
+        Image frame, dimSource;
+        Button blueButton, pinkButton;
+        Font titleFont, bodyFont;
+        Color titleColor = Color.white;
+
+        void EnsureLook()
+        {
+            if (looked || Time.unscaledTime < nextLook) return;
+            nextLook = Time.unscaledTime + 1f;
+            var top = UICreator.Instance != null ? UICreator.Instance.TopUI : null;
+            if (top == null) return;
+            gameMenu = top.GameMenu;
+
+            PopupInfoUI popup = null;
+            try { popup = ResourcesLoader.LoadUIMenu<PopupInfoUI>(nameof(PopupInfoUI), true); } catch { }
+            if (popup != null)
+            {
+                T F<T>(string name) where T : class => typeof(PopupInfoUI).GetField(name, Field)?.GetValue(popup) as T;
+                frame = F<Image>("m_background");
+                dimSource = F<Image>("m_blackBackground");
+                blueButton = F<Button>("m_buttonYes") ?? F<Button>("m_buttonOk");
+                pinkButton = F<Button>("m_buttonNo") ?? blueButton;
+                var title = F<Text>("m_titleText");
+                var body = F<Text>("m_descriptionText");
+                if (title != null) { titleFont = title.font; titleColor = title.color; }
+                if (body != null) bodyFont = body.font;
+                if (described.Add("popup")) Debug.Log("[KrosPlus] popup " + Describe(popup.transform, 0));
+            }
+            var fallback = top.GetComponentsInChildren<Text>(true).Select(t => t.font).FirstOrDefault(f => f != null)
+                           ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (titleFont == null) titleFont = fallback;
+            if (bodyFont == null) bodyFont = titleFont;
+            font = titleFont;
+            iconSprite = Icons.Replay();
+            Debug.Log("[KrosPlus] replay ui look: popup=" + (popup != null) + " frame=" + Name(frame) + " blue=" + (blueButton != null)
+                      + " fonts=" + titleFont.name + "/" + bodyFont.name);
+            looked = true;
+        }
+
+        static string Name(Image i) => i != null && i.sprite != null ? i.sprite.name : "-";
+
+        // A window framed like the game's popup.
+        Image Frame(GameObject go)
+        {
+            var img = go.AddComponent<Image>();
+            if (frame != null)
+            {
+                img.sprite = frame.sprite; img.type = frame.type; img.material = frame.material; img.color = frame.color;
+                img.pixelsPerUnitMultiplier = frame.pixelsPerUnitMultiplier; img.fillCenter = frame.fillCenter;
+            }
+            else { img.sprite = Icons.Panel(); img.type = Image.Type.Sliced; }
+            return img;
+        }
+
+        // The game's button scripts that only animate and play sounds: kept on copies.
+        static readonly HashSet<string> keep = new HashSet<string> { "AudioEventUIButton", "AudioEventUISelectable", "Highlightable", "BlinkAlphaImage" };
+        static readonly HashSet<string> described = new HashSet<string>();
+
+        // A copy of a game object without the game's other scripts, its click handlers switched off.
+        static GameObject Copy(GameObject source, Transform parent)
+        {
+            var go = Instantiate(source, parent, false);
+            var removed = new List<string>();
+            foreach (var mb in go.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                var type = mb.GetType();
+                if ((type.Namespace ?? "").StartsWith("UnityEngine", StringComparison.Ordinal) || keep.Contains(type.Name)) continue;
+                removed.Add(type.Name);
+                DestroyImmediate(mb);
+            }
+            foreach (var b in go.GetComponentsInChildren<Button>(true))
+                for (int i = 0; i < b.onClick.GetPersistentEventCount(); i++)
+                    b.onClick.SetPersistentListenerState(i, UnityEngine.Events.UnityEventCallState.Off);
+            if (described.Add(source.name)) Debug.Log("[KrosPlus] copied " + Describe(go.transform, 0) + " removed: " + string.Join(",", removed));
+            go.SetActive(true);
+            return go;
+        }
+
+        static string Describe(Transform t, int depth)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append('\n').Append(new string(' ', depth * 2)).Append(t.name).Append(t.gameObject.activeSelf ? "" : " (off)").Append(" [");
+            foreach (var c in t.GetComponents<Component>())
+            {
+                if (c == null || c is Transform) continue;
+                sb.Append(c.GetType().Name);
+                if (c is Image img) sb.Append('(').Append(img.sprite != null ? img.sprite.name : "").Append(' ').Append(img.type).Append(' ').Append(ColorUtility.ToHtmlStringRGBA(img.color))
+                                      .Append(img.material != null && img.material.name != "Default UI Material" ? " mat=" + img.material.name : "").Append(')');
+                if (c is Text tx) sb.Append("('").Append(tx.text).Append("' ").Append(tx.font != null ? tx.font.name : "").Append(' ').Append(tx.fontSize).Append(' ').Append(ColorUtility.ToHtmlStringRGBA(tx.color)).Append(')');
+                sb.Append(' ');
+            }
+            sb.Append(']');
+            var rt = t as RectTransform;
+            if (rt != null) sb.Append(' ').Append(rt.rect.width.ToString("0")).Append('x').Append(rt.rect.height.ToString("0"));
+            if (depth < 5) foreach (Transform ch in t) sb.Append(Describe(ch, depth + 1));
+            return sb.ToString();
+        }
+
+        // ---- the top bar button ------------------------------------------------------------
+
+        void MakeTopButton()
+        {
+            if (!looked) return;
+            var top = UICreator.Instance.TopUI;
+            var source = typeof(TopUI).GetField("m_gameMenuButton", Field)?.GetValue(top) as Button;
+            if (source == null) return;
+            topButton = Copy(source.gameObject, source.transform.parent);
+            topButton.name = "KrosPlus replays";
+            topButton.transform.SetSiblingIndex(source.transform.GetSiblingIndex());
+            var button = topButton.GetComponent<Button>();
+            button.onClick.AddListener(OpenTable);
+            button.interactable = true;
+            // The gear is the picture called Picto; the other pictures are the button itself.
+            var picto = topButton.GetComponentsInChildren<Image>(true).FirstOrDefault(i => i.name == "Picto")
+                        ?? topButton.GetComponentsInChildren<Image>(true).Where(i => i.sprite != null).OrderBy(i => i.rectTransform.rect.width).FirstOrDefault();
+            if (picto != null) { picto.sprite = iconSprite; picto.preserveAspect = true; }
+            Debug.Log("[KrosPlus] replay button added");
+        }
+
+        // ---- the history table -------------------------------------------------------------
+
+        void EnsureCanvas()
+        {
+            if (canvasRoot != null) return;
+            canvasRoot = new GameObject("KrosPlus UI", typeof(RectTransform));
+            DontDestroyOnLoad(canvasRoot);
+            var canvas = canvasRoot.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 400;
+            var scaler = canvasRoot.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 1f;
+            canvasRoot.AddComponent<GraphicRaycaster>();
+        }
+
+        void OpenTable()
+        {
+            EnsureCanvas();
+            if (table == null) MakeTable();
+            table.SetActive(true);
+            Fill();
+        }
+
+        void MakeTable()
+        {
+            table = Node("History", canvasRoot.transform);
+            Stretch(table);
+            var dim = table.AddComponent<Image>();
+            dim.color = dimSource != null ? dimSource.color : new Color(0f, 0f, 0.05f, 0.72f);
+            if (dim.color.a < 0.4f) dim.color = new Color(dim.color.r, dim.color.g, dim.color.b, 0.6f);
+            var dimButton = table.AddComponent<Button>();
+            dimButton.transition = Selectable.Transition.None;
+            dimButton.onClick.AddListener(() => table.SetActive(false));
+
+            var panel = Node("Panel", table.transform);
+            Place(panel, 0, 0, 1320, 800);
+            Frame(panel);
+            panel.AddComponent<Button>().transition = Selectable.Transition.None;   // clicks on the panel stay on it
+
+            Label(panel.transform, "MATCH HISTORY", 52, TextAnchor.MiddleCenter, titleColor, 0, 335, 900, 70, title: true);
+            Btn(panel.transform, "CLOSE", 0, -345, 200, 58, () => table.SetActive(false), 26, pink: true);
+
+            var cols = Columns();
+            var header = Node("Header", panel.transform);
+            Place(header, 0, 275, 1240, 40);
+            foreach (var c in cols) Label(header.transform, c.Title, 24, c.Align, new Color(0.55f, 0.75f, 1f), c.X, 0, c.W, 40, title: true);
+
+            var view = Node("View", panel.transform);
+            Place(view, 0, -20, 1240, 540);
+            view.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.3f);
+            view.AddComponent<RectMask2D>();
+            var content = Node("Rows", view.transform);
+            rowsContent = content.GetComponent<RectTransform>();
+            rowsContent.anchorMin = new Vector2(0, 1); rowsContent.anchorMax = new Vector2(1, 1); rowsContent.pivot = new Vector2(0.5f, 1);
+            rowsContent.anchoredPosition = Vector2.zero; rowsContent.sizeDelta = new Vector2(0, 0);
+            var scroll = view.AddComponent<ScrollRect>();
+            scroll.content = rowsContent; scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 40f; scroll.viewport = view.GetComponent<RectTransform>();
+
+            message = Label(panel.transform, "", 26, TextAnchor.MiddleCenter, new Color(1f, 0.42f, 0.5f), 0, -20, 1100, 60);
+            footer = Label(panel.transform, "", 16, TextAnchor.MiddleCenter, new Color(0.6f, 0.64f, 0.78f), 0, -300, 1240, 30);
+        }
+
+        struct Col { public string Title; public float X, W; public TextAnchor Align; }
+
+        static List<Col> Columns()
+        {
+            var list = new List<Col>();
+            float x = -620f;
+            void Add(string t, float w, TextAnchor a = TextAnchor.MiddleLeft) { list.Add(new Col { Title = t, X = x + w / 2f, W = w, Align = a }); x += w; }
+            Add("DATE", 200); Add("MODE", 150); Add("YOU", 150); Add("OPPONENT", 270); Add("RESULT", 140, TextAnchor.MiddleCenter);
+            Add("TURNS", 90, TextAnchor.MiddleCenter); Add("LENGTH", 90, TextAnchor.MiddleCenter); Add("", 150, TextAnchor.MiddleCenter);
+            return list;
+        }
+
+        void Fill()
+        {
+            foreach (Transform t in rowsContent) Destroy(t.gameObject);
+            message.text = Replayer.Error ?? "";
+            var rows = new List<object[]>();
+            int total = 0;
+            try
+            {
+                using (var db = HistoryDb.Open(readOnly: true))
+                    if (db != null && Convert.ToInt64(db.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='matches'")) > 0)
+                    {
+                        rows = db.Query(@"SELECT id, started_at, game_type, my_god, opponent_god, opponent_name, opponent_is_ai,
+                                          result, turns, duration_s, replayable, watched FROM matches ORDER BY started_at DESC, id DESC LIMIT 300");
+                        total = Convert.ToInt32(db.Scalar("SELECT COUNT(*) FROM matches"));
+                    }
+            }
+            catch (Exception e) { message.text = "The match history could not be read."; Debug.LogWarning("[KrosPlus] history read: " + e.Message); }
+
+            if (rows.Count == 0 && string.IsNullOrEmpty(message.text))
+                message.text = Settings.MatchHistory ? "No history yet. Play a match first."
+                                                     : "No history yet. Match history is off: press F9 to turn it on.";
+            footer.text = total + (total == 1 ? " match" : " matches") + " saved on this computer · " + ShortPath(HistoryDb.FilePath);
+
+            var cols = Columns();
+            const float rowH = 58f;
+            rowsContent.sizeDelta = new Vector2(0, rows.Count * rowH);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i];
+                var row = Node("Row", rowsContent);
+                var rt = row.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.5f, 1); rt.anchorMax = new Vector2(0.5f, 1); rt.pivot = new Vector2(0.5f, 1);
+                rt.sizeDelta = new Vector2(1240, rowH); rt.anchoredPosition = new Vector2(0, -i * rowH);
+                row.AddComponent<Image>().color = i % 2 == 0 ? new Color(1f, 1f, 1f, 0.05f) : new Color(1f, 1f, 1f, 0f);
+
+                long id = (long)r[0];
+                string result = r[7] as string;
+                bool ai = Convert.ToInt64(r[6] ?? 0L) == 1;
+                bool replayable = Convert.ToInt64(r[10] ?? 0L) == 1 && result != null;
+                string opp = Nick(r[5] as string, ai);
+                var white = new Color(0.95f, 0.96f, 1f);
+                var cells = new[]
+                {
+                    When(r[1] as string), Mode(r[2] as string, Convert.ToInt64(r[11] ?? 0L) == 1), (r[3] as string) ?? "?",
+                    ((r[4] as string) ?? "?") + "  <color=#9aa6c8>" + opp + "</color>", ResultText(result),
+                    r[8] == null ? "–" : Convert.ToString(r[8], CultureInfo.InvariantCulture), Length(r[9]),
+                };
+                for (int c = 0; c < cells.Length; c++)
+                    Label(row.transform, cells[c], c == 4 ? 26 : 21, cols[c].Align, c == 4 ? ResultColor(result) : white, cols[c].X, 0, cols[c].W - 10, rowH, title: c == 4);
+                if (replayable) Btn(row.transform, "REPLAY", cols[7].X, 0, 138, 46, () => Watch(id), 19);
+            }
+        }
+
+        static string ShortPath(string path)
+        {
+            var home = Environment.GetEnvironmentVariable("HOME");
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (Application.platform == RuntimePlatform.WindowsPlayer && !string.IsNullOrEmpty(appData) && path.StartsWith(appData, StringComparison.OrdinalIgnoreCase))
+                return "%APPDATA%" + path.Substring(appData.Length);
+            if (!string.IsNullOrEmpty(home) && path.StartsWith(home, StringComparison.Ordinal)) return "~" + path.Substring(home.Length);
+            return path;
+        }
+
+        void Watch(long id)
+        {
+            if (Replayer.Start(id)) table.SetActive(false);
+            else message.text = Replayer.Error ?? "The replay could not start.";
+        }
+
+        static string Nick(string full, bool ai)
+        {
+            if (ai) return "AI";
+            if (string.IsNullOrEmpty(full)) return "";
+            int hash = full.IndexOf('#');
+            return hash > 0 ? full.Substring(0, hash) : full;
+        }
+
+        static string When(string iso)
+        {
+            if (DateTime.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t))
+            {
+                var local = t.ToLocalTime();
+                return local.Date == DateTime.Now.Date ? "Today " + local.ToString("HH:mm") : local.ToString("dd MMM HH:mm", CultureInfo.InvariantCulture);
+            }
+            return iso ?? "";
+        }
+
+        static string Mode(string type, bool watched)
+        {
+            string m;
+            switch (type)
+            {
+                case null: m = "?"; break;
+                case "VersusIa": m = "Training"; break;
+                case "RandomRanked": case "RandomRankedVsHiddenAi": m = "Ranked"; break;
+                case "RandomUnranked": case "RandomUnrankedVsHiddenAi": m = "Casual"; break;
+                case "DungeonRoom": m = "Dungeon"; break;
+                default:
+                    m = type.StartsWith("Unlock", StringComparison.Ordinal) ? "God unlock"
+                      : type.StartsWith("Tutorial", StringComparison.Ordinal) ? "Tutorial" : type;
+                    break;
+            }
+            return watched ? m + " (watched)" : m;
+        }
+
+        static string ResultText(string r) =>
+            r == "win" ? "VICTORY" : r == "lose" ? "DEFEAT" : r == "draw" ? "DRAW" : r == "cancelled" ? "CANCELLED" : "UNFINISHED";
+
+        static Color ResultColor(string r) =>
+            r == "win" ? new Color(0.55f, 0.95f, 0.45f) : r == "lose" ? new Color(1f, 0.45f, 0.42f) : new Color(0.75f, 0.78f, 0.85f);
+
+        static string Length(object secs)
+        {
+            if (secs == null) return "–";
+            var s = (int)Convert.ToDouble(secs, CultureInfo.InvariantCulture);
+            return (s / 60) + ":" + (s % 60).ToString("00");
+        }
+
+        // ---- the bar during a replay -------------------------------------------------------
+
+        void MakeBar()
+        {
+            EnsureCanvas();
+            bar = Node("Replay bar", canvasRoot.transform);
+            var rt = bar.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f); rt.pivot = new Vector2(0.5f, 1f);
+            rt.sizeDelta = new Vector2(640, 64); rt.anchoredPosition = new Vector2(0, -112);
+            Frame(bar);
+            Label(bar.transform, "REPLAY", 30, TextAnchor.MiddleLeft, titleColor, -250, 0, 110, 60, title: true);
+            barTurn = Label(bar.transform, "", 21, TextAnchor.MiddleLeft, Color.white, -150, 0, 130, 60);
+            barPause = Btn(bar.transform, "PAUSE", -10, 0, 108, 44, Replayer.TogglePause, 20);
+            speedLabels.Clear();
+            for (int i = 0; i < Replayer.Speeds.Length; i++)
+            {
+                float s = Replayer.Speeds[i];
+                speedLabels.Add(Btn(bar.transform, s.ToString(CultureInfo.InvariantCulture) + "×", 84 + i * 54, 0, 50, 44, () => Replayer.SetSpeed(s), 22));
+            }
+            Btn(bar.transform, "LEAVE", 262, 0, 96, 44, Leave, 20, pink: true);
+        }
+
+        void RefreshBar()
+        {
+            barTurn.text = "Turn " + Math.Max(Replayer.Turn, 0) + " / " + Replayer.LastTurn;
+            barPause.text = Replayer.Paused ? "PLAY" : "PAUSE";
+            for (int i = 0; i < speedLabels.Count; i++)
+                speedLabels[i].color = Math.Abs(Replayer.Speeds[i] - Replayer.Speed) < 0.01f ? new Color(1f, 0.85f, 0.35f) : Color.white;
+        }
+
+        // The same as the game menu's "Stop watching".
+        void Leave()
+        {
+            var stop = gameMenu != null ? gameMenu.OnStopWatching : null;
+            if (stop != null) stop();
+            else { Replayer.Finish(); MainStateMachine.Instance.Goto<MainMenuState>(); }
+        }
+
+        // ---- building blocks ---------------------------------------------------------------
+
+        static GameObject Node(string name, Transform parent)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            return go;
+        }
+
+        static void Stretch(GameObject go)
+        {
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;
+        }
+
+        static void Place(GameObject go, float x, float y, float w, float h)
+        {
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(w, h); rt.anchoredPosition = new Vector2(x, y);
+        }
+
+        Text Label(Transform parent, string s, int size, TextAnchor align, Color color, float x, float y, float w, float h, bool outline = false, bool title = false)
+        {
+            var go = Node("Text", parent);
+            Place(go, x, y, w, h);
+            var t = go.AddComponent<Text>();
+            t.font = title ? titleFont : bodyFont; t.fontSize = size; t.alignment = align; t.color = color; t.text = s;
+            t.supportRichText = true; t.raycastTarget = false;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap; t.verticalOverflow = VerticalWrapMode.Truncate;
+            if (outline) { var o = go.AddComponent<Outline>(); o.effectColor = new Color(0.05f, 0.08f, 0.25f, 0.9f); o.effectDistance = new Vector2(2, -2); }
+            return t;
+        }
+
+        // A button: a copy of the game popup's blue (or pink) button.
+        Text Btn(Transform parent, string label, float x, float y, float w, float h, Action onClick, int size, bool pink = false)
+        {
+            GameObject go;
+            Text text;
+            var template = pink ? pinkButton : blueButton;
+            if (template != null)
+            {
+                go = Copy(template.gameObject, parent);
+                foreach (var le in go.GetComponents<LayoutElement>()) Destroy(le);
+                text = go.GetComponentsInChildren<Text>(true).OrderByDescending(t => t.rectTransform.rect.width).FirstOrDefault();
+                foreach (var extra in go.GetComponentsInChildren<Text>(true)) if (extra != text) extra.gameObject.SetActive(false);
+            }
+            else
+            {
+                go = Node("Button", parent);
+                var img = go.AddComponent<Image>();
+                img.sprite = Icons.Panel(); img.type = Image.Type.Sliced;
+                go.AddComponent<Button>();
+                text = null;
+            }
+            go.name = "KrosPlus " + label;
+            Place(go, x, y, w, h);
+            var b = go.GetComponent<Button>();
+            b.onClick.AddListener(() => onClick());
+            b.interactable = true;
+            if (text == null) text = Label(go.transform, label, size, TextAnchor.MiddleCenter, Color.white, 0, 0, w, h, title: true);
+            else
+            {
+                text.text = label; text.fontSize = size; text.resizeTextForBestFit = false; text.alignment = TextAnchor.MiddleCenter;
+                text.horizontalOverflow = HorizontalWrapMode.Overflow; text.verticalOverflow = VerticalWrapMode.Overflow;
+                var trt = text.rectTransform; trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one; trt.offsetMin = trt.offsetMax = Vector2.zero;
+            }
+            return text;
+        }
+    }
+
+    // Pictures KrosPlus draws itself, in the game's icon style: white with a dark blue edge.
+    static class Icons
+    {
+        static Sprite replay, panel;
+
+        public static Sprite Replay()
+        {
+            if (replay != null) return replay;
+            const int N = 128;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+            var edge = new Color(0.07f, 0.2f, 0.45f);
+            var px = new Color[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float d = Shape(new Vector2(x + 0.5f, y + 0.5f));
+                    float fill = Mathf.Clamp01(0.5f - d);
+                    float outer = Mathf.Clamp01(0.5f - (d - 5f));
+                    var c = Color.Lerp(edge, Color.white, fill);
+                    c.a = outer;
+                    px[y * N + x] = c;
+                }
+            tex.SetPixels(px);
+            tex.Apply();
+            return replay = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        // Distance to a circular arrow around a play triangle (negative inside).
+        static float Shape(Vector2 p)
+        {
+            var c = new Vector2(64, 64);
+            var q = p - c;
+            const float r = 44f, w = 6.5f;
+            float a = Mathf.Atan2(q.y, q.x) * Mathf.Rad2Deg;      // -180..180, 0 = right, 90 = up
+            // The ring is open between 95° and 150° (upper left).
+            float ring;
+            if (a > 95f && a < 150f)
+            {
+                var e1 = c + Dir(95f) * r; var e2 = c + Dir(150f) * r;
+                ring = Mathf.Min((p - e1).magnitude, (p - e2).magnitude) - w;
+            }
+            else ring = Mathf.Abs(q.magnitude - r) - w;
+            // Counter-clockwise, like the game's history icon: the head ends the ring at 95°.
+            var tip = c + Dir(95f) * r;
+            var head = Triangle(p, tip + Dir(95f) * 17f, tip - Dir(95f) * 17f, tip + Dir(185f) * 19f);
+            var play = Triangle(p, new Vector2(52, 44), new Vector2(52, 84), new Vector2(86, 64));
+            return Mathf.Min(ring, Mathf.Min(head, play));
+        }
+
+        static Vector2 Dir(float deg) => new Vector2(Mathf.Cos(deg * Mathf.Deg2Rad), Mathf.Sin(deg * Mathf.Deg2Rad));
+
+        static float Triangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+        {
+            float Seg(Vector2 x, Vector2 y)
+            {
+                var pa = p - x; var ba = y - x;
+                float h = Mathf.Clamp01(Vector2.Dot(pa, ba) / Vector2.Dot(ba, ba));
+                return (pa - ba * h).magnitude;
+            }
+            float d = Mathf.Min(Seg(a, b), Mathf.Min(Seg(b, c), Seg(c, a)));
+            float s1 = Cross(b - a, p - a), s2 = Cross(c - b, p - b), s3 = Cross(a - c, p - c);
+            bool inside = (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
+            return inside ? -d : d;
+        }
+
+        static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+
+        // A dark blue rounded frame with a light edge, used when the game's own frame is not found.
+        public static Sprite Panel()
+        {
+            if (panel != null) return panel;
+            const int N = 64; const float R = 18f;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[N * N];
+            var fill = new Color(0.07f, 0.09f, 0.22f, 0.97f);
+            var rim = new Color(0.42f, 0.66f, 1f);
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float dx = Mathf.Max(R - (x + 0.5f), (x + 0.5f) - (N - R), 0f);
+                    float dy = Mathf.Max(R - (y + 0.5f), (y + 0.5f) - (N - R), 0f);
+                    float d = Mathf.Sqrt(dx * dx + dy * dy) - R;     // < 0 inside
+                    float a = Mathf.Clamp01(0.5f - d);
+                    var c = d > -3f ? rim : fill;
+                    c.a *= a;
+                    px[y * N + x] = c;
+                }
+            tex.SetPixels(px);
+            tex.Apply();
+            return panel = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(24, 24, 24, 24));
+        }
+    }
+}

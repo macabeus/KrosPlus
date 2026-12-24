@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net7.0</TargetFramework>
+    <AssemblyName>krosplus</AssemblyName>
+    <RootNamespace>KrosPlus.Cli</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The mod, built by mod/build.sh against the game and committed in mod/prebuilt. -->
+    <EmbeddedResource Include="../mod/prebuilt/KrosPlus.dll" LogicalName="KrosPlus.dll" />
+    <EmbeddedResource Include="src/gui.html" LogicalName="gui.html" />
+    <!-- The SQLite binding is shared with the mod. -->
+    <Compile Include="../mod/src/Sqlite.cs" Link="src/Sqlite.cs" />
+    <Compile Include="../mod/src/HistorySchema.cs" Link="src/HistorySchema.cs" />
+  </ItemGroup>
+</Project>
