@@ -53,4 +53,5 @@ installed one in the game's `Managed/` folder, start the game.
 
 Push a tag `v<version>` (matching `<Version>` in `cli/KrosPlus.Cli.csproj`). The GitHub workflow
 runs the tests on macOS and Windows, builds the three executables and attaches them to a GitHub
-release for that tag.
+release for that tag. The macOS jobs use Intel runners (`macos-15-intel`): the Apple Silicon ones
+were often too busy to start a job.

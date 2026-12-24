@@ -10,7 +10,9 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [macos-latest, windows-latest]
+        # Intel Macs: in Dec 2026 the Apple Silicon runners (macos-latest) were often too busy to
+        # take a job at all. Intel also smoke-tests the x64 build; the release builds every platform.
+        os: [macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +36,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     permissions:
       contents: write
     steps:
