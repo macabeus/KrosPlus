@@ -29,6 +29,7 @@ using Assets.Code.Game.Events;
 using Assets.Code.Game.Main;
 using com.ankama.omg.data;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace KrosPlus
 {
@@ -1314,6 +1315,23 @@ namespace KrosPlus
     public class PileClick : MonoBehaviour
     {
         public Overlay Owner;
-        void OnMouseUpAsButton() { if (Owner != null) Owner.TogglePile(); }
+        void OnMouseUpAsButton() { if (Owner != null && !Covered()) Owner.TogglePile(); }
+
+        static readonly List<RaycastResult> hits = new List<RaycastResult>();
+
+        // Unity tells the pile about a click even when something is drawn over it: a card of the
+        // mulligan, a card of the hand, a button or a window. Those clicks are not for the pile.
+        bool Covered()
+        {
+            var ui = UICreator.Instance;
+            var mulligan = ui != null ? ui.GetUI<MulliganUI>(ResourcesLoader.UIMenu.MulliganUI) : null;
+            if (mulligan != null && mulligan.gameObject.activeInHierarchy) return true;
+            var events = EventSystem.current;
+            if (events == null) return false;
+            hits.Clear();
+            events.RaycastAll(new PointerEventData(events) { position = Input.mousePosition }, hits);
+            return hits.Any(h => h.gameObject != null && !h.gameObject.transform.IsChildOf(transform) && (h.gameObject.GetComponentInParent<UnityEngine.UI.Selectable>() != null
+                                                          || h.gameObject.GetComponentInParent<CardView>() != null));
+        }
     }
 }
