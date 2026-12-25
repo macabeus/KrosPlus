@@ -47,9 +47,12 @@ sent to the server, and the game's handling of an event is the same with or with
   Die on 1 and the Loaded Die on 2; Remus' coin gives the Crook Die on 1 and Cheating on 2 (the
   reverse of its card text, as every identified gift in the recordings shows). Three Orbs fusing into a Golden Orb,
   and two Golden Orbs into the Necronomigore, are followed too.
-- **Minions put back into a deck** keep their instance id: one that crosses the border or charges
-  goes to the bottom of its owner's deck, one sent back by Paws Off goes on top. The later draw of
-  that card, hidden for the opponent, is named.
+- **Cards put back into a deck** keep their instance id: a minion that crosses the border or
+  charges goes to the bottom of its owner's deck, one sent back by Paws Off goes on top, and so do
+  the Infinite cards Indie takes back from the discard pile (the version that "puts them on your
+  deck"). Each move names its card, but not its place, so several cards from one Indie are shown
+  as a set ("Phaerys or Jiji", even odds). The later draw of that card, hidden for the opponent,
+  is named.
 - **The AI note** reads `FightInfo.OpponentIsIA` and the match type (the hidden-AI ranked and
   unranked queues).
 

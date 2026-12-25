@@ -14,7 +14,7 @@ public static class Features
         new Feature("revealedFaces", "Revealed cards",
             "Known cards in the opponent's hand drawn face up, with a large copy on hover. Needs the opponent hand tags."),
         new Feature("opponentPanel", "Opponent panel",
-            "A panel at the top left: the opponent's hand card by card, their pile size, and the minions they will draw next (Paws Off) or last (crossed the border). F8 hides it."),
+            "A panel at the top left: the opponent's hand card by card, their pile size, and the cards they will draw next (Paws Off, Indie) or last (crossed the border). F8 hides it."),
         new Feature("aiNote", "AI note",
             "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included."),
         new Feature("opponentRecord", "Opponent record",

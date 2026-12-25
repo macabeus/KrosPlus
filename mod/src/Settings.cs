@@ -31,7 +31,7 @@ namespace KrosPlus
             new Feature { Key = "revealedFaces", Title = "Revealed cards", On = true,
                 Help = "Known cards in the opponent's hand drawn face up, with a large copy on hover." },
             new Feature { Key = "opponentPanel", Title = "Opponent panel", On = true,
-                Help = "A panel at the top left: the opponent's hand card by card, their pile size, and the minions they will draw next (Paws Off) or last (crossed the border). F8 hides it." },
+                Help = "A panel at the top left: the opponent's hand card by card, their pile size, and the cards they will draw next (Paws Off, Indie) or last (crossed the border). F8 hides it." },
             new Feature { Key = "aiNote", Title = "AI note", On = true,
                 Help = "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included." },
             new Feature { Key = "opponentRecord", Title = "Opponent record", On = true,

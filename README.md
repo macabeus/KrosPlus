@@ -6,7 +6,7 @@ Each feature can be turned on or off.
 
 | Feature | What it shows |
 |---|---|
-| **Deck tracker** | Click your pile (or press **F7**): the cards left in it, the chance that the next card is a minion or a spell, and the minions put back on top (Paws Off) or at the bottom (crossed the border). |
+| **Deck tracker** | Click your pile (or press **F7**): the cards left in it, the chance that the next card is a minion or a spell, and the cards put back on top (Paws Off, Indie) or at the bottom (crossed the border). |
 | **Opponent hand tags** | A tag on each card in the opponent's hand: the turn it was drawn, and what it is when that is public (a Curse from a prism, a Jiji Hair from Jiji, an Orb from a NECRO minion, a card that came back from the board, Felinor's and Remus' dice, Orb fusions), or what kind of card it is (a Bow Meow fetched by Mumbow Meow Jumble, a Minion by Hunter, one of your cards taken by Goud Drawr). **F8** hides it. |
 | **Revealed cards** | Those known cards drawn face up in the opponent's hand, with a large copy when you hover one. |
 | **Opponent panel** | A panel at the top left: the opponent's hand card by card (the same labels as the tags), their pile size, and the minions they will draw next or last. **F8** hides it. Turn it off and keep the tags, or the other way round. |

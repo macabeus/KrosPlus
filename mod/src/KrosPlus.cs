@@ -11,8 +11,9 @@
 //    was drawn. The server never sends the opponent's drawn cards, so those stay unknown.
 //    Press F8 to hide or show the tags.
 //  * Minions put back into a deck: a minion that crosses the border (or charges into a Dofus)
-//    goes to the bottom of its owner's deck, Paws Off puts it on top. Both piles list them, and
-//    the opponent's later draw of one is known (the card keeps its instance).
+//    goes to the bottom of its owner's deck, Paws Off (or Indie, from the discard pile) puts it
+//    on top. Both piles list them, and the opponent's later draw of one is known (the card keeps
+//    its instance).
 //  * A note beside the opponent's name when it is the AI, hidden AI matches included, and the
 //    number of cards in each hand, beside it.
 //  * Match history and replays (History.cs, Replay.cs, ReplayUI.cs): every match is saved in a
@@ -154,11 +155,40 @@ namespace KrosPlus
             return 0;
         }
 
-        // Cards put back into a pile from the board, oldest first. A minion that crosses the border
-        // (or charges into a Dofus) goes to the bottom of its owner's deck; Paws Off puts it on top
-        // (recordings: 129 border returns never drawn again, 36 Paws Off returns all drawn next).
-        const uint PawsOff = 189, PawsOffFoil = 1227;
-        public sealed class Returned { public int Instance; public TradingCardAsset Card; public bool Top; }
+        // Cards put back into a pile, oldest first. A minion that crosses the border (or charges into
+        // a Dofus) goes to the bottom of its owner's deck; Paws Off puts it on top (recordings: 129
+        // border returns never drawn again, 36 Paws Off returns all drawn next). Indie (the version
+        // that "puts them on your deck") puts every Infinite card of the discard pile on top too: in
+        // the one recorded, the only Infinite card there moved and was drawn next. Each move names
+        // its card, so what came back is known; their order on top is not (no position is sent),
+        // so the cards of one Indie share a Group and are shown as a set. Other moves from a
+        // discard pile into a pile are only counted, their place unknown.
+        const uint PawsOff = 189, PawsOffFoil = 1227, Indie = 557, IndieFoil = 1450;
+        public sealed class Returned { public int Instance; public TradingCardAsset Card; public bool Top; public uint Cause; public int Group; }
+        static GameEvent indieParent; static int indieGroup, groups;
+
+        // The cards on top drawn next: the newest, with the others of its Indie (any order).
+        public static List<Returned> NextGroup(List<Returned> top) =>
+            top.Count == 0 ? top : top[0].Group == 0 ? top.Take(1).ToList() : top.TakeWhile(r => r.Group == top[0].Group).ToList();
+
+        // "Phaerys", or "Phaerys or Jiji" for a set whose order is unknown.
+        public static string Names(List<Returned> set) => string.Join(" or ", set.Select(r => Name(r.Card)));
+
+        // The cards on top in draw order, sets in brackets: "A, then (B or C), then D".
+        public static string Sequence(List<Returned> top)
+        {
+            var parts = new List<string>();
+            for (int i = 0; i < top.Count;)
+            {
+                var set = NextGroup(top.Skip(i).ToList());
+                parts.Add(set.Count > 1 ? "(" + Names(set) + ")" : Name(set[0].Card));
+                i += set.Count;
+            }
+            return string.Join(", then ", parts);
+        }
+
+        // What put the next card on top, for the panels: "Paws Off", "Indie".
+        public static string TopCause(Returned r) { var c = r.Cause != 0 ? Card(r.Cause) : null; return c != null ? Name(c) : "Paws Off"; }
         public static readonly List<Returned> MyReturned = new List<Returned>(), OppReturned = new List<Returned>();
 
         // Draw order: the cards on top (last put there first), then the unknown middle, then the
@@ -212,7 +242,7 @@ namespace KrosPlus
             Approximate = fight != null && fight.IsReco;
             PileDelta.Clear(); FirstMoveFrom.Clear(); OppHand.Clear(); Seen.Clear();
             fusion = null; fusionMerged.Clear(); fusionCreated = -1; fusionRelated = 0;
-            MyReturned.Clear(); OppReturned.Clear();
+            MyReturned.Clear(); OppReturned.Clear(); indieParent = null; groups = 0;
             UnknownLeft = UnknownAdded = 0;
             OppTurn = 0; CursesTaken = CursesPlayed = 0;
             Restored = false; Dirty = false;
@@ -249,7 +279,7 @@ namespace KrosPlus
             foreach (var mine in new[] { true, false })
                 foreach (var r in mine ? MyReturned : OppReturned)
                     sb.Append("r\t").Append(mine ? 1 : 0).Append('\t').Append(r.Top ? 1 : 0).Append('\t').Append(r.Instance).Append('\t')
-                      .Append(r.Card == null ? 0u : (uint)r.Card.Id).Append('\n');
+                      .Append(r.Card == null ? 0u : (uint)r.Card.Id).Append('\t').Append(r.Cause).Append('\t').Append(r.Group).Append('\n');
             try { System.IO.File.WriteAllText(SavePath, sb.ToString()); } catch (Exception e) { Debug.LogWarning("[KrosPlus] save: " + e.Message); }
         }
 
@@ -282,7 +312,8 @@ namespace KrosPlus
                     case "p": PileDelta[c[1]] = int.Parse(c[2]); break;
                     case "f": FirstMoveFrom[int.Parse(c[1])] = (CardLocation)int.Parse(c[2]); break;
                     case "r":
-                        (c[1] == "1" ? MyReturned : OppReturned).Add(new Returned { Top = c[2] == "1", Instance = int.Parse(c[3]), Card = Card(uint.Parse(c[4])) });
+                        (c[1] == "1" ? MyReturned : OppReturned).Add(new Returned { Top = c[2] == "1", Instance = int.Parse(c[3]), Card = Card(uint.Parse(c[4])), Cause = uint.Parse(c[5]), Group = int.Parse(c[6]) });
+                        groups = Math.Max(groups, int.Parse(c[6]));
                         break;
                 }
             }
@@ -345,13 +376,20 @@ namespace KrosPlus
                 back = TakeReturned(mine ? MyReturned : OppReturned, mv.Card);
                 if (card == null && back != null) card = back.Card;   // same instance: the card put back
             }
-            if ((to == CardLocation.OwnPile || to == CardLocation.OpponentPile) && from == CardLocation.Playground)
+            bool toPile = to == CardLocation.OwnPile || to == CardLocation.OpponentPile;
+            bool byIndie = (from == CardLocation.OwnGraveyard || from == CardLocation.OpponentGraveyard) && (related == Indie || related == IndieFoil);
+            if (toPile && (from == CardLocation.Playground || byIndie))
             {
                 var list = mine ? MyReturned : OppReturned;
                 TakeReturned(list, mv.Card);
-                uint cause = parent != null && parent.RelatedTradingCard.HasValue ? (uint)parent.RelatedTradingCard.Value : related;
+                // From the board, the cause is on the parent event (Paws Off's spell); Indie's move
+                // names Indie itself, its parent being Indie's own removal.
+                uint cause = byIndie ? related : parent != null && parent.RelatedTradingCard.HasValue ? (uint)parent.RelatedTradingCard.Value : related;
                 if (cause == 0) cause = related;
-                list.Add(new Returned { Instance = mv.Card, Card = card, Top = cause == PawsOff || cause == PawsOffFoil });
+                bool top = cause == PawsOff || cause == PawsOffFoil || cause == Indie || cause == IndieFoil;
+                int group = 0;
+                if (byIndie) { if (!ReferenceEquals(parent, indieParent) || parent == null) { indieParent = parent; indieGroup = ++groups; } group = indieGroup; }
+                list.Add(new Returned { Instance = mv.Card, Card = card, Top = top, Cause = top ? cause : 0u, Group = group });
             }
 
             // Your pile.
@@ -674,6 +712,7 @@ namespace KrosPlus
             // Cards known to be on top or at the bottom: the next card is the top one; otherwise it
             // comes from the rest, the cards at the bottom being drawn last.
             var top = Tracker.OnTop(Tracker.MyReturned).Where(r => r.Card != null).ToList();
+            var next = Tracker.NextGroup(top);
             var bottom = Tracker.AtBottom(Tracker.MyReturned).Where(r => r.Card != null).ToList();
             var atBottom = bottom.GroupBy(r => Tracker.Key(r.Card)).ToDictionary(g => g.Key, g => g.Count());
             bool bottomOnly = total <= bottom.Count;
@@ -681,12 +720,12 @@ namespace KrosPlus
             int Chance(PileLine l)
             {
                 var k = Tracker.Key(l.Card);
-                if (top.Count > 0) return Tracker.Key(top[0].Card) == k ? 1 : 0;
+                if (next.Count > 0) return next.Count(r => Tracker.Key(r.Card) == k);
                 if (bottomOnly) return bottom.Count > 0 && Tracker.Key(bottom[0].Card) == k ? 1 : 0;
                 atBottom.TryGetValue(k, out var b);
                 return Math.Max(0, l.Count - b);
             }
-            int denom = top.Count > 0 || (bottomOnly && bottom.Count > 0) ? 1 : pool;
+            int denom = next.Count > 0 ? next.Count : bottomOnly && bottom.Count > 0 ? 1 : pool;
             int summons = 0, spells = 0, other = 0;
             foreach (var l in lines)
             {
@@ -695,15 +734,16 @@ namespace KrosPlus
             }
             var sb = new StringBuilder();
             sb.Append("<b>Your pile: ").Append(total).Append(total == 1 ? " card" : " cards").Append("</b>\n");
-            if (top.Count > 0)
-                sb.Append("Next card: <b>").Append(Tracker.Name(top[0].Card)).Append("</b> (put on top by Paws Off)\n");
-            else if (total > 0)
+            if (next.Count > 0)
+                sb.Append("Next card: <b>").Append(Tracker.Names(next)).Append("</b> (put on top by ").Append(Tracker.TopCause(next[0]))
+                  .Append(next.Count > 1 ? ", in any order" : "").Append(")\n");
+            if (next.Count > 1 || (next.Count == 0 && total > 0))
             {
-                sb.Append("Next card: <b>minion ").Append(Pct(summons, denom)).Append("</b> · <b>spell ").Append(Pct(spells, denom)).Append("</b>");
+                sb.Append(next.Count > 1 ? "<b>Minion " : "Next card: <b>minion ").Append(Pct(summons, denom)).Append("</b> · <b>spell ").Append(Pct(spells, denom)).Append("</b>");
                 if (other > 0) sb.Append(" · other ").Append(Pct(other, denom));
                 sb.Append('\n');
             }
-            if (top.Count > 1) sb.Append("On top: ").Append(string.Join(", then ", top.Select(r => Tracker.Name(r.Card)))).Append('\n');
+            if (top.Count > next.Count) sb.Append("On top: ").Append(Tracker.Sequence(top)).Append('\n');
             if (bottom.Count > 0)
                 sb.Append("<color=#ffcc66>At the bottom, drawn last:</color> ").Append(string.Join(", then ", bottom.Select(r => Tracker.Name(r.Card)))).Append('\n');
             if (note != null) sb.Append("<color=#ffcc66>").Append(note).Append("</color>\n");
@@ -815,8 +855,9 @@ namespace KrosPlus
             var oTop = Tracker.OnTop(Tracker.OppReturned).Where(r => r.Card != null).ToList();
             var oBottom = Tracker.AtBottom(Tracker.OppReturned).Where(r => r.Card != null).ToList();
             sb.Append("<b>Their pile: ").Append(fight.Opponent.deckCardCount).Append("</b>");
-            if (oTop.Count > 0) sb.Append("\n<color=#88ccff>Next draw: <b>").Append(Tracker.Name(oTop[0].Card)).Append("</b></color> (Paws Off)")
-                                  .Append(oTop.Count > 1 ? ", then " + string.Join(", ", oTop.Skip(1).Select(r => Tracker.Name(r.Card))) : "");
+            var oNext = Tracker.NextGroup(oTop);
+            if (oNext.Count > 0) sb.Append("\n<color=#88ccff>Next draw: <b>").Append(Tracker.Names(oNext)).Append("</b></color> (").Append(Tracker.TopCause(oNext[0])).Append(")")
+                                   .Append(oTop.Count > oNext.Count ? ", then " + Tracker.Sequence(oTop.Skip(oNext.Count).ToList()) : "");
             if (oBottom.Count > 0) sb.Append("\n<color=#ffcc66>At the bottom:</color> ").Append(string.Join(", then ", oBottom.Select(r => Tracker.Name(r.Card))));
             sb.Append('\n');
         }
