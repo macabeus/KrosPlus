@@ -12,7 +12,7 @@ Each feature can be turned on or off.
 | **Opponent info** | On the versus screen and when you point at their name: the opponent's win rate and games played ("54% · 812 games"), and your earlier matches against them ("Met 3 times · you won 2", "Last: Iop, 5 days ago"). "AI" beside the name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
 | **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. A replay shows the cards in the opponent's hand that they play or reveal later; **HIDE CARDS** in the replay bar turns that off. |
 
-![A match with KrosPlus: the opponent's hand tags at the top left, your pile at the right](docs/images/overlay.jpg)
+![A match with KrosPlus: the opponent's hand at the top left, your pile at the right, and the number of cards in each hand](docs/images/header.jpg)
 
 During a match, KrosPlus only shows what both players have already seen, never the opponent's hidden
 cards. It sends nothing to the server and changes none of the game's
@@ -90,7 +90,7 @@ last launch had no sound.
 
 ## Match history and replays
 
-![The match history in the main menu, with a Replay button for each match](docs/images/match-history.jpg)
+![The match history in the main menu: filters at the top, and buttons to replay or delete each match](docs/images/match-history.jpg)
 
 In the main menu, the round-arrow button beside the settings button opens your match history:
 date, mode, gods, opponent, result, turns and length of each match. Filter them by your god, the opponent's god, the result, the
@@ -102,6 +102,8 @@ menu's *Stop watching* leaves too. The overlay works in a replay as in the match
 hand tags and known cards, the hand sizes, and your pile (F7), counted from the deck you played
 that match with. You stay connected (chat, friends) while you watch; your friends
 see you in the menu as before.
+
+![A replay: the bar at the top, and the opponent's cards face up in their hand](docs/images/replay.jpg)
 
 Matches are saved from the moment KrosPlus is installed. A match you rejoined after a disconnection
 is kept for analysis but cannot be replayed.
