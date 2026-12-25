@@ -141,6 +141,11 @@ button (ON) or pink one (OFF). While the settings window or the history table is
 it and nothing else: KrosPlus registers with the game's own shortcut handler, which offers a key to
 the newest handler first, as the game's dropdowns do, so the game's menu does not open behind it.
 
+The game's version at the bottom left of the loading and login screens is the game's `Version`
+component, which writes the version into its text once. KrosPlus finds those labels (once a second)
+and adds its own version: `1.17.7.310648 · KrosPlus: 0.1.0`. It shows whichever features are on,
+so it also tells that KrosPlus loaded.
+
 ## The sound fix (macOS)
 
 Krosmaga plays all of its audio through FMOD, loaded from `Krosmaga.app/Contents/PlugIns/fmodstudio.bundle`.

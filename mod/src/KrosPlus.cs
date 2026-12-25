@@ -523,6 +523,7 @@ namespace KrosPlus
             Settings.Poll();
             try { Recorder.Update(); } catch (Exception e) { Debug.LogWarning("[KrosPlus] recorder: " + e.Message); }
             try { Replayer.Update(); } catch (Exception e) { Debug.LogWarning("[KrosPlus] replayer: " + e.Message); }
+            try { UpdateVersionLabel(); } catch (Exception e) { Debug.LogWarning("[KrosPlus] version label: " + e.Message); }
 
             var fight = OmgMain.FightInfo;
             bool inFight = fight != null && OmgMain.Playground != null && Ours(fight) && !SafeIsTuto(fight);
