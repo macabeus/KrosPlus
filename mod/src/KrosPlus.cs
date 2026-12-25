@@ -407,7 +407,20 @@ namespace KrosPlus
                 }
                 else if (from == CardLocation.OpponentPile)
                 {
-                    tag.Label = OppTurn == 0 ? "opening hand" : "drawn T" + OppTurn;
+                    // A draw caused by a card (a turn's own draw names none): what that card
+                    // takes from the deck when its text says ("Bow Meow (Mumbow Meow Jumble T3)").
+                    var src = related != 0 ? Card(related) : null;
+                    int turn = Math.Max(OppTurn, 1);
+                    if (src != null && Gifts.Fetches.TryGetValue(related, out var what))
+                        tag.Label = what + " (" + Name(src) + " T" + turn + ")";
+                    else if (src != null) tag.Label = "drawn T" + turn + " (" + Name(src) + ")";
+                    else tag.Label = OppTurn == 0 ? "opening hand" : "drawn T" + OppTurn;
+                }
+                else if (from == CardLocation.OwnPile)
+                {
+                    // Goud Drawr, Meowxchange...: the opponent drew from your deck.
+                    var src = related != 0 ? Card(related) : null;
+                    tag.Label = "your card (" + (src != null ? Name(src) + " " : "") + "T" + Math.Max(OppTurn, 1) + ")";
                 }
                 else if (from == CardLocation.Nowhere)
                 {
@@ -442,7 +455,7 @@ namespace KrosPlus
         bool hooked, showDeck, showTags = true, showSettings;
         BoardPile hookedPile;
         float nextDeckPoll, nextSave;
-        GUIStyle box, small, tagPlain, tagCurse, tagKnown, badge, aiBadge, panel, pillOn, pillOff, help, rowButton;
+        GUIStyle box, boxWrap, small, tagPlain, tagCurse, tagKnown, badge, aiBadge, panel, pillOn, pillOff, help, rowButton;
         Vector2 scroll;
         float scale = 1f;
         readonly HashSet<int> logged = new HashSet<int>();
@@ -615,6 +628,7 @@ namespace KrosPlus
             box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 15, richText = true, wordWrap = false };
             box.normal.textColor = Color.white;
             box.padding = new RectOffset(10, 10, 8, 8);
+            boxWrap = null;   // remade from box when next needed
             small = new GUIStyle(GUI.skin.label) { fontSize = 14, richText = true };
             small.normal.textColor = Color.white;
             tagPlain = MakeTag(new Color(0.12f, 0.12f, 0.16f, 0.88f));
@@ -766,7 +780,12 @@ namespace KrosPlus
                     if (Faces.ScreenRect(view, out var fr) && fr.Contains(Input.mousePosition)) hoverLabel = null;
                     continue;
                 }
-                GUI.Label(new Rect(x - 20f, y, 40f, 40f), ShortLabel(t), t != null && t.Curse ? tagCurse : t != null && t.Known ? tagKnown : tagPlain);
+                var tagStyle = t != null && t.Curse ? tagCurse : t != null && t.Known ? tagKnown : tagPlain;
+                string shortText = ShortLabel(t);
+                int fontWas = tagStyle.fontSize;
+                tagStyle.fontSize = FitFont(tagStyle, shortText, 34f);
+                GUI.Label(new Rect(x - 20f, y, 40f, 40f), shortText, tagStyle);
+                tagStyle.fontSize = fontWas;
                 // Later cards overlap earlier ones, so the last card under the mouse is the one seen.
                 if (Faces.ScreenRect(view, out var hr) && hr.Contains(Input.mousePosition)) hoverLabel = label;
             }
@@ -792,9 +811,11 @@ namespace KrosPlus
             if (pile) AppendTheirPile(sb, fight);
             sb.Append("<color=#aaaaaa>F8 hides").Append(Settings.DeckTracker ? " · click your pile or F7 for your deck" : "").Append(" · F9 settings</color>");
             var content = new GUIContent(sb.ToString());
-            float w = 300f, h = box.CalcHeight(content, w);
+            // Long lines ("Brotherhood of the Forgotten (Oropo T5)") wrap.
+            if (boxWrap == null) boxWrap = new GUIStyle(box) { wordWrap = true };
+            float w = 300f, h = boxWrap.CalcHeight(content, w);
             GUI.Box(new Rect(12f, 60f, w, h), GUIContent.none);
-            GUI.Label(new Rect(12f, 60f, w, h), content, box);
+            GUI.Label(new Rect(12f, 60f, w, h), content, boxWrap);
         }
 
         static void AppendTheirPile(StringBuilder sb, FightInfo fight)
@@ -905,12 +926,21 @@ namespace KrosPlus
 
         static string Capitalize(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
 
+        // The tag's font size at which its longest word fits the tag's width (words never break).
+        static int FitFont(GUIStyle style, string text, float width)
+        {
+            float widest = 0f;
+            foreach (var word in text.Split(' ')) widest = Math.Max(widest, style.CalcSize(new GUIContent(word)).x - style.padding.horizontal);
+            if (widest <= width) return style.fontSize;
+            return Math.Max(7, (int)(style.fontSize * width / widest));
+        }
+
         static string ShortLabel(HandTag t)
         {
             if (t == null) return Tracker.Approximate || Tracker.Restored ? "?" : "start";
             if (t.Curse) return "Curse";
             var l = t.Label;
-            if (l.StartsWith("drawn ")) return l.Substring(6);           // "T3"
+            if (l.StartsWith("drawn ")) { int p = l.IndexOf(" (", 6); return p > 0 ? l.Substring(6, p - 6) : l.Substring(6); }   // "T3"
             if (l == "opening hand") return "start";
             if (l.StartsWith("created ")) return "new " + l.Substring(8);
             if (l.StartsWith("from ")) { int sp = l.LastIndexOf(" T"); return sp > 5 ? l.Substring(5, Math.Min(sp - 5, 9)) : l; }

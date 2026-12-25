@@ -37,7 +37,12 @@ sent to the server, and the game's handling of an event is the same with or with
   the panel says so.
 - **The opponent's hand** is keyed by card instance id. Each card move names the card whose effect
   caused it, so a Curse from a Curse prism, a Jiji Hair from Jiji or an Orb from a NECRO minion is
-  known. `mod/src/Gifts.g.cs` lists the sources that always give the same card. Felinor's and
+  known. `mod/src/Gifts.g.cs` lists the sources that always give the same card (any other source is
+  named: "from Loot T4"), and what a card takes from its owner's deck when its text says so: Mumbow Meow Jumble's card is a Bow Meow, Hunter's a
+  Minion, Classy Maskemane's are spells. A turn's own draw names no card; a draw caused by one is
+  tagged with it, and a card the opponent draws from your deck (Goud Drawr) is tagged "your card".
+  The table is generated from the card texts, the game's summon families and the match history: a
+  label is kept only if every fetched card seen in the history fits it. Felinor's and
   Remus' cards follow from the throw that is the parent of the move: Felinor's die gives the Ecaflip
   Die on 1 and the Loaded Die on 2; Remus' coin gives the Crook Die on 1 and Cheating on 2 (the
   reverse of its card text, as every identified gift in the recordings shows). Three Orbs fusing into a Golden Orb,
