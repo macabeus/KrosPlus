@@ -143,7 +143,7 @@ the newest handler first, as the game's dropdowns do, so the game's menu does no
 
 The game's version at the bottom left of the loading and login screens is the game's `Version`
 component, which writes the version into its text once. KrosPlus finds those labels (once a second)
-and adds its own version: `1.17.7.310648 · KrosPlus: 0.1.0`. It shows whichever features are on,
+and adds its own version: `1.17.7.310648 · KrosPlus: 0.2.0`. It shows whichever features are on,
 so it also tells that KrosPlus loaded.
 
 ## The sound fix (macOS)
