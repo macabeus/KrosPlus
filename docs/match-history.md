@@ -11,7 +11,8 @@ watch in a SQLite file on your computer:
 The file stays on your computer: KrosPlus sends it nowhere. It holds your opponents' nicknames,
 because the game shows them; keep that in mind before you share it.
 
-The game uses it for **replays** (the round-arrow button in the main menu's top bar). You, or a
+The game uses it for **replays** (the round-arrow button in the main menu's top bar), where the bin
+beside a match deletes it (its rows in `matches`, `messages` and `events`). You, or a
 coding agent, can use it to study your matches:
 
 ```sh

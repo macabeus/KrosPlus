@@ -39,7 +39,7 @@ game's audio goes through, and the game is silent from then on. Each time krospl
 plugin is in place, it keeps a copy (in ~/Library/Application Support/KrosPlus); fix-sound puts
 it back.
 
-Match history: with the matchHistory feature on, the game saves every match in a SQLite file,
+Match history: with the history feature on, the game saves every match in a SQLite file,
 ~/Library/Application Support/KrosPlus/matches.db on macOS, %APPDATA%\KrosPlus\matches.db on
 Windows. The Replays button in the game's main menu plays them again. Its tables are described in
 docs/match-history.md; krosplus query runs SQL on it (sqlite3 works too).

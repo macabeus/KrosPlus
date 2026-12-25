@@ -29,7 +29,7 @@ the Ankama Launcher. `sound.lastLaunchSilent` true with the plugin present means
 after that launch: the user only needs to restart the game. Never download the plugin from
 anywhere else.
 
-**Studying the player's matches.** With `matchHistory` on (the default), the game saves every
+**Studying the player's matches.** With `history` on (the default), the game saves every
 match in a SQLite file: `krosplus history --json` prints its path and the last matches. Read
 [docs/match-history.md](docs/match-history.md) for the tables (`matches`: one row per match with
 gods, result, turns, rank change, deck; `events`: every decoded game event with turn, side, card

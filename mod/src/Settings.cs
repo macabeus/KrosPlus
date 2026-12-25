@@ -36,10 +36,8 @@ namespace KrosPlus
                 Help = "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included." },
             new Feature { Key = "handCounter", Title = "Hand sizes", On = true,
                 Help = "The number of cards in each hand, on a small card stack: yours left of your hand, the opponent's right of theirs." },
-            new Feature { Key = "matchHistory", Title = "Match history", On = true,
-                Help = "Saves every match on this computer (matches.db), for replays and for your own analysis." },
-            new Feature { Key = "replays", Title = "Replays", On = true,
-                Help = "A button in the main menu's top bar: your past matches, and a Replay button to watch one again." },
+            new Feature { Key = "history", Title = "Match history", On = true,
+                Help = "Saves every match on this computer, with a button in the main menu to see and replay them." },
         };
 
         public static bool DeckTracker => Get("deckTracker");
@@ -48,8 +46,7 @@ namespace KrosPlus
         public static bool OpponentPanel => Get("opponentPanel");
         public static bool AiNote => Get("aiNote");
         public static bool HandCounter => Get("handCounter");
-        public static bool MatchHistory => Get("matchHistory");
-        public static bool Replays => Get("replays");
+        public static bool MatchHistory => Get("history");
 
         static bool Get(string key) { var f = All.Find(x => x.Key == key); return f == null || f.On; }
 

@@ -125,6 +125,10 @@ fonts (Bernard MT Condensed for titles, Roboto Condensed for text). Copies keep 
 animations and sounds; the game's other scripts are removed from them and their saved click
 handlers switched off, so they only do what KrosPlus asks.
 
+The bin on each history row asks first, in a window built from the same popup parts, drawn over the
+table (the game's own popup would open under KrosPlus' window). Deleting removes the match's rows
+from `matches`, `messages` and `events` in one transaction.
+
 The settings item in the game's menu (the gear) is a copy of its SETTINGS button, placed under it;
 the copy keeps the game's text component but not its translator, which would write SETTINGS back.
 The game only switches its own buttons on and off by state, so the item shows in the main menu and
@@ -161,8 +165,7 @@ the files' permissions and the bundle's code signature.
     "opponentPanel": true,
     "aiNote": true,
     "handCounter": true,
-    "matchHistory": true,
-    "replays": true
+    "history": true
   }
 }
 ```

@@ -19,10 +19,8 @@ public static class Features
             "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included."),
         new Feature("handCounter", "Hand sizes",
             "The number of cards in each hand, on a small card stack: yours left of your hand, the opponent's right of theirs."),
-        new Feature("matchHistory", "Match history",
-            "Saves every match on this computer (matches.db), for replays and for your own analysis. See: krosplus history"),
-        new Feature("replays", "Replays",
-            "A button in the main menu's top bar: your past matches, and a Replay button to watch one again."),
+        new Feature("history", "Match history",
+            "Saves every match on this computer, with a button in the main menu to see and replay them. See: krosplus history"),
     };
 
     public static Feature? Find(string key) =>

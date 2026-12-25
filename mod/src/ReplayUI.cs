@@ -43,7 +43,7 @@ namespace KrosPlus
             {
                 EnsureMenuItem();
                 var state = MainStateMachine.Instance != null ? MainStateMachine.Instance.CurrentState : null;
-                bool inMenu = state is MainMenuState && !Replayer.Active && Settings.Replays;
+                bool inMenu = state is MainMenuState && !Replayer.Active && Settings.MatchHistory;
                 if (inMenu || Replayer.Active) EnsureLook();
 
                 if (inMenu && topButton == null) MakeTopButton();
@@ -210,6 +210,7 @@ namespace KrosPlus
         {
             EnsureCanvas();
             if (table == null) MakeTable();
+            CloseConfirm();
             table.SetActive(true);
             Fill();
         }
@@ -261,8 +262,8 @@ namespace KrosPlus
             var list = new List<Col>();
             float x = -620f;
             void Add(string t, float w, TextAnchor a = TextAnchor.MiddleLeft) { list.Add(new Col { Title = t, X = x + w / 2f, W = w, Align = a }); x += w; }
-            Add("DATE", 200); Add("MODE", 150); Add("YOU", 150); Add("OPPONENT", 270); Add("RESULT", 140, TextAnchor.MiddleCenter);
-            Add("TURNS", 90, TextAnchor.MiddleCenter); Add("LENGTH", 90, TextAnchor.MiddleCenter); Add("", 150, TextAnchor.MiddleCenter);
+            Add("DATE", 180); Add("MODE", 150); Add("YOU", 150); Add("OPPONENT", 250); Add("RESULT", 140, TextAnchor.MiddleCenter);
+            Add("TURNS", 90, TextAnchor.MiddleCenter); Add("LENGTH", 90, TextAnchor.MiddleCenter); Add("", 190, TextAnchor.MiddleCenter);
             return list;
         }
 
@@ -285,8 +286,7 @@ namespace KrosPlus
             catch (Exception e) { message.text = "The match history could not be read."; Debug.LogWarning("[KrosPlus] history read: " + e.Message); }
 
             if (rows.Count == 0 && string.IsNullOrEmpty(message.text))
-                message.text = Settings.MatchHistory ? "No history yet. Play a match first."
-                                                     : "No history yet. Match history is off: turn it on in the game menu (the gear), KrosPlus.";
+                message.text = "No history yet. Play a match first.";
             footer.text = total + (total == 1 ? " match" : " matches") + " saved on this computer · " + ShortPath(HistoryDb.FilePath);
 
             var cols = Columns();
@@ -315,7 +315,9 @@ namespace KrosPlus
                 };
                 for (int c = 0; c < cells.Length; c++)
                     Label(row.transform, cells[c], c == 4 ? 26 : 21, cols[c].Align, c == 4 ? ResultColor(result) : white, cols[c].X, 0, cols[c].W - 10, rowH, title: c == 4);
-                if (replayable) Btn(row.transform, "REPLAY", cols[7].X, 0, 138, 46, () => Watch(id), 19);
+                if (replayable) Btn(row.transform, "REPLAY", cols[7].X - 30f, 0, 124, 46, () => Watch(id), 19);
+                string what = cells[0] + " · " + cells[1] + " · " + cells[2] + " vs " + ((r[4] as string) ?? "?");
+                IconBtn(row.transform, Icons.Bin(), cols[7].X + 66f, 0, 50, 46, () => ConfirmDelete(id, what));
             }
         }
 
@@ -327,6 +329,72 @@ namespace KrosPlus
                 return "%APPDATA%" + path.Substring(appData.Length);
             if (!string.IsNullOrEmpty(home) && path.StartsWith(home, StringComparison.Ordinal)) return "~" + path.Substring(home.Length);
             return path;
+        }
+
+        // ---- deleting a match ---------------------------------------------------------------
+
+        GameObject confirm;
+
+        // Asks first, in a window like the game's confirmation popup, over the table. (The game's
+        // own popup would open under KrosPlus' window.)
+        void ConfirmDelete(long id, string what)
+        {
+            CloseConfirm();
+            confirm = Node("Confirm", table.transform);
+            Stretch(confirm);
+            confirm.AddComponent<Image>().color = new Color(0f, 0f, 0.05f, 0.55f);
+            var blocker = confirm.AddComponent<Button>();
+            blocker.transition = Selectable.Transition.None;
+            blocker.onClick.AddListener(CloseConfirm);
+
+            var panel = Node("Panel", confirm.transform);
+            Place(panel, 0, 0, 780, 360);
+            Frame(panel);
+            panel.AddComponent<Button>().transition = Selectable.Transition.None;
+            Label(panel.transform, "DELETE THIS MATCH?", 44, TextAnchor.MiddleCenter, titleColor, 0, 110, 700, 60, title: true);
+            Label(panel.transform, what + "\n<color=#9aa6c8>Its replay goes with it. This cannot be undone.</color>", 24,
+                  TextAnchor.MiddleCenter, new Color(0.95f, 0.96f, 1f), 0, 15, 700, 100);
+            Btn(panel.transform, "DELETE", -120, -110, 200, 58, () => { CloseConfirm(); Delete(id); }, 26, pink: true);
+            Btn(panel.transform, "CANCEL", 120, -110, 200, 58, CloseConfirm, 26);
+        }
+
+        void CloseConfirm() { if (confirm != null) { Destroy(confirm); confirm = null; } }
+
+        // The match row, its saved messages and its events, in one transaction.
+        void Delete(long id)
+        {
+            try
+            {
+                using (var db = HistoryDb.Open())
+                {
+                    db.Exec("BEGIN");
+                    try
+                    {
+                        db.Run("DELETE FROM events WHERE match_id = ?", id);
+                        db.Run("DELETE FROM messages WHERE match_id = ?", id);
+                        db.Run("DELETE FROM matches WHERE id = ?", id);
+                        db.Exec("COMMIT");
+                    }
+                    catch { db.Exec("ROLLBACK"); throw; }
+                }
+                Debug.Log("[KrosPlus] deleted match " + id);
+                Fill();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[KrosPlus] delete match " + id + ": " + e.Message);
+                Fill();
+                message.text = "The match could not be deleted.";
+            }
+        }
+
+        // A button with a picture instead of a word: a copy of the game popup's pink button.
+        void IconBtn(Transform parent, Sprite icon, float x, float y, float w, float h, Action onClick)
+        {
+            var text = Btn(parent, "", x, y, w, h, onClick, 10, pink: true);
+            var img = Node("Icon", text.transform.parent).AddComponent<Image>();
+            img.sprite = icon; img.preserveAspect = true; img.raycastTarget = false;
+            Place(img.gameObject, 0, 1, h - 14f, h - 14f);
         }
 
         void Watch(long id)
@@ -496,11 +564,15 @@ namespace KrosPlus
     // Pictures KrosPlus draws itself, in the game's icon style: white with a dark blue edge.
     static class Icons
     {
-        static Sprite replay, panel;
+        static Sprite replay, bin, panel;
 
-        public static Sprite Replay()
+        public static Sprite Replay() => replay != null ? replay : replay = Draw(Shape);
+
+        public static Sprite Bin() => bin != null ? bin : bin = Draw(BinShape);
+
+        // White with a dark blue edge, from a distance function (negative inside).
+        static Sprite Draw(Func<Vector2, float> shape)
         {
-            if (replay != null) return replay;
             const int N = 128;
             var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
             var edge = new Color(0.07f, 0.2f, 0.45f);
@@ -508,7 +580,7 @@ namespace KrosPlus
             for (int y = 0; y < N; y++)
                 for (int x = 0; x < N; x++)
                 {
-                    float d = Shape(new Vector2(x + 0.5f, y + 0.5f));
+                    float d = shape(new Vector2(x + 0.5f, y + 0.5f));
                     float fill = Mathf.Clamp01(0.5f - d);
                     float outer = Mathf.Clamp01(0.5f - (d - 5f));
                     var c = Color.Lerp(edge, Color.white, fill);
@@ -517,7 +589,27 @@ namespace KrosPlus
                 }
             tex.SetPixels(px);
             tex.Apply();
-            return replay = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+            return Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        // A bin: lid with a handle, and a body with three slits.
+        static float BinShape(Vector2 p)
+        {
+            float lid = Box(p, new Vector2(64, 92), new Vector2(34, 6), 3f);
+            float handle = Box(p, new Vector2(64, 101), new Vector2(11, 6), 3f);
+            // The body narrows a little towards the bottom.
+            float t = Mathf.Clamp01((84f - p.y) / 60f);
+            float body = Box(p, new Vector2(64, 54), new Vector2(27f - 4f * t, 30), 5f);
+            float slits = Mathf.Min(Box(p, new Vector2(50, 54), new Vector2(2.5f, 19), 2f),
+                          Mathf.Min(Box(p, new Vector2(64, 54), new Vector2(2.5f, 19), 2f), Box(p, new Vector2(78, 54), new Vector2(2.5f, 19), 2f)));
+            return Mathf.Min(Mathf.Min(lid, handle), Mathf.Max(body, -slits));
+        }
+
+        // Distance to a rounded box (centre, half size, corner radius).
+        static float Box(Vector2 p, Vector2 c, Vector2 half, float r)
+        {
+            var q = new Vector2(Mathf.Abs(p.x - c.x), Mathf.Abs(p.y - c.y)) - half + new Vector2(r, r);
+            return new Vector2(Mathf.Max(q.x, 0f), Mathf.Max(q.y, 0f)).magnitude + Mathf.Min(Mathf.Max(q.x, q.y), 0f) - r;
         }
 
         // Distance to a circular arrow around a play triangle (negative inside).

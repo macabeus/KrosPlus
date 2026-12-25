@@ -12,8 +12,7 @@ Each feature can be turned on or off.
 | **Opponent panel** | A panel at the top left: the opponent's hand card by card (the same labels as the tags), their pile size, and the minions they will draw next or last. **F8** hides it. Turn it off and keep the tags, or the other way round. |
 | **AI note** | "AI" beside the opponent's name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
 | **Hand sizes** | The number of cards in each hand, on a small stack of cards: yours left of your hand, the opponent's right of theirs. |
-| **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query: [Match history](docs/match-history.md). |
-| **Replays** | A button in the main menu's top bar opens your past matches; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. |
+| **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. |
 
 ![A match with KrosPlus: the opponent's hand tags at the top left, your pile at the right](docs/images/overlay.jpg)
 
@@ -96,7 +95,8 @@ last launch had no sound.
 ![The match history in the main menu, with a Replay button for each match](docs/images/match-history.jpg)
 
 In the main menu, the round-arrow button beside the settings button opens your match history:
-date, mode, gods, opponent, result, turns and length of each match. **Replay** plays the match
+date, mode, gods, opponent, result, turns and length of each match. The bin beside a match deletes
+it from your computer, after you confirm (there is no undo). **Replay** plays the match
 again from your side, through the game's own spectator view: every card, move and attack as it
 happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A bar at the top pauses it (or press Space), changes the speed, or leaves; the game
 menu's *Stop watching* leaves too. The overlay works in a replay as in the match: the opponent's

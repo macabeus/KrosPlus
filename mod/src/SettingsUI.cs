@@ -145,6 +145,7 @@ namespace KrosPlus
         bool OnEscape(Shortcut _)
         {
             if (settings != null && settings.activeSelf) CloseSettings();
+            else if (confirm != null) CloseConfirm();
             else if (table != null) table.SetActive(false);
             return true;
         }

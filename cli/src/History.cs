@@ -13,7 +13,7 @@ public sealed class HistoryFile
     public bool Exists => File.Exists(Path);
 
     KrosPlus.Sqlite Open() => Exists ? new KrosPlus.Sqlite(Path, readOnly: true)
-                                     : throw new CliError($"No match history yet ({Path}). Play a match with the matchHistory feature on.");
+                                     : throw new CliError($"No match history yet ({Path}). Play a match with the history feature on.");
 
     public long Count() { using var db = Open(); return Convert.ToInt64(db.Scalar("SELECT COUNT(*) FROM matches")); }
 
