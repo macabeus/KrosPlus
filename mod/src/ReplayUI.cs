@@ -3,7 +3,8 @@
 //  * a round-arrow button in the top bar, beside the game's settings button (a copy of it), shown
 //    in the main menu;
 //  * the match history table, framed like the game's menus, with a Replay button on each match;
-//  * during a replay, a small bar: turn, pause, speed, leave.
+//  * during a replay, a small bar: turn, pause, speed, leave;
+//  * the KrosPlus settings, from an item in the game's own menu (SettingsUI.cs).
 //
 // Copies keep the game's look (sprites, fonts, colours, hover and click animations) but lose the
 // game's scripts, so they do nothing but what KrosPlus asks.
@@ -20,7 +21,7 @@ using UnityEngine.UI;
 
 namespace KrosPlus
 {
-    public class ReplayUI : MonoBehaviour
+    public partial class ReplayUI : MonoBehaviour
     {
         static readonly BindingFlags Field = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
@@ -40,6 +41,7 @@ namespace KrosPlus
         {
             try
             {
+                EnsureMenuItem();
                 var state = MainStateMachine.Instance != null ? MainStateMachine.Instance.CurrentState : null;
                 bool inMenu = state is MainMenuState && !Replayer.Active && Settings.Replays;
                 if (inMenu || Replayer.Active) EnsureLook();
@@ -53,7 +55,7 @@ namespace KrosPlus
                 if (bar != null && bar.activeSelf != showBar) bar.SetActive(showBar);
                 if (showBar) RefreshBar();
 
-                if (table != null && table.activeSelf && Input.GetKeyDown(KeyCode.Escape)) table.SetActive(false);
+                ClaimEscape((settings != null && settings.activeSelf) || (table != null && table.activeSelf));
                 if (Replayer.Active && Input.GetKeyDown(KeyCode.Space)) Replayer.TogglePause();
             }
             catch (Exception e)
@@ -121,8 +123,9 @@ namespace KrosPlus
             return img;
         }
 
-        // The game's button scripts that only animate and play sounds: kept on copies.
-        static readonly HashSet<string> keep = new HashSet<string> { "AudioEventUIButton", "AudioEventUISelectable", "Highlightable", "BlinkAlphaImage" };
+        // The game's scripts that only draw text, animate and play sounds: kept on copies. The
+        // text (BetterText) stays and its translator goes, or it would write the game's word back.
+        static readonly HashSet<string> keep = new HashSet<string> { "BetterText", "AudioEventUIButton", "AudioEventUISelectable", "Highlightable", "BlinkAlphaImage" };
         static readonly HashSet<string> described = new HashSet<string>();
 
         // A copy of a game object without the game's other scripts, its click handlers switched off.
@@ -283,7 +286,7 @@ namespace KrosPlus
 
             if (rows.Count == 0 && string.IsNullOrEmpty(message.text))
                 message.text = Settings.MatchHistory ? "No history yet. Play a match first."
-                                                     : "No history yet. Match history is off: press F9 to turn it on.";
+                                                     : "No history yet. Match history is off: turn it on in the game menu (the gear), KrosPlus.";
             footer.text = total + (total == 1 ? " match" : " matches") + " saved on this computer · " + ShortPath(HistoryDb.FilePath);
 
             var cols = Columns();

@@ -1,6 +1,7 @@
 // Which KrosPlus features are on. Kept in KrosPlus.json beside KrosPlus.dll (the game's Managed
-// folder), so the installer, its GUI and the in-game panel (F9) all change the same file. The
-// file is checked every two seconds: a change made outside the game applies without a restart.
+// folder), so the installer, its GUI and the in-game window (the gear menu's KROSPLUS item,
+// SettingsUI.cs) all change the same file. The file is checked every two seconds: a change made
+// outside the game applies without a restart.
 
 using System;
 using System.Collections.Generic;

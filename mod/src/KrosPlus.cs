@@ -2,7 +2,7 @@
 //
 // Loaded by Unity at startup through RuntimeInitializeOnLoads.json (the krosplus installer adds
 // it); it does not change any of the game's own assemblies. It only reads what the client already
-// shows. Each feature can be turned off (Settings.cs, F9 in game):
+// shows. Each feature can be turned off (Settings.cs; in game, the gear menu's KROSPLUS item):
 //
 //  * Click your draw pile (or press F7): the cards still in it, from your deck list minus every
 //    card that left the pile, and the chance that the next card is a minion or a spell.
@@ -452,10 +452,10 @@ namespace KrosPlus
         static FieldInfo selectedDeckField = typeof(MatchMakingState).GetField("m_selectedDeck", BindingFlags.Instance | BindingFlags.NonPublic);
         static FieldInfo handIdsField = typeof(Fighter).GetField("m_handCardInstanceIds", BindingFlags.Instance | BindingFlags.NonPublic);
 
-        bool hooked, showDeck, showTags = true, showSettings;
+        bool hooked, showDeck, showTags = true;
         BoardPile hookedPile;
         float nextDeckPoll, nextSave;
-        GUIStyle box, boxWrap, small, tagPlain, tagCurse, tagKnown, badge, aiBadge, panel, pillOn, pillOff, help, rowButton;
+        GUIStyle box, boxWrap, small, tagPlain, tagCurse, tagKnown, badge, aiBadge;
         Vector2 scroll;
         float scale = 1f;
         readonly HashSet<int> logged = new HashSet<int>();
@@ -484,7 +484,6 @@ namespace KrosPlus
             Settings.Poll();
             try { Recorder.Update(); } catch (Exception e) { Debug.LogWarning("[KrosPlus] recorder: " + e.Message); }
             try { Replayer.Update(); } catch (Exception e) { Debug.LogWarning("[KrosPlus] replayer: " + e.Message); }
-            if (Input.GetKeyDown(KeyCode.F9)) showSettings = !showSettings;
 
             var fight = OmgMain.FightInfo;
             bool inFight = fight != null && OmgMain.Playground != null && Ours(fight) && !SafeIsTuto(fight);
@@ -624,7 +623,7 @@ namespace KrosPlus
 
         void Styles()
         {
-            if (box != null && tagPlain.normal.background != null && badge.normal.background != null && panel.normal.background != null) return;
+            if (box != null && tagPlain.normal.background != null && badge.normal.background != null) return;
             box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 15, richText = true, wordWrap = false };
             box.normal.textColor = Color.white;
             box.padding = new RectOffset(10, 10, 8, 8);
@@ -638,13 +637,6 @@ namespace KrosPlus
             badge.fontSize = 13; badge.wordWrap = false; badge.padding = new RectOffset(7, 7, 3, 3);
             aiBadge = MakeTag(new Color(0.80f, 0.40f, 0.08f, 0.95f));
             aiBadge.fontSize = 13; aiBadge.wordWrap = false; aiBadge.padding = new RectOffset(7, 7, 3, 3);
-            // The F9 panel: opaque, with an ON/OFF pill per feature (the game's font has no check mark).
-            panel = MakeTag(new Color(0.07f, 0.07f, 0.10f, 0.97f));
-            pillOn = MakeTag(new Color(0.20f, 0.58f, 0.27f, 1f)); pillOn.fontSize = 12;
-            pillOff = MakeTag(new Color(0.32f, 0.32f, 0.36f, 1f)); pillOff.fontSize = 12;
-            help = new GUIStyle(GUI.skin.label) { fontSize = 12, richText = true, wordWrap = true };
-            help.normal.textColor = new Color(0.72f, 0.72f, 0.74f);
-            rowButton = new GUIStyle(GUIStyle.none);
         }
 
         static GUIStyle MakeTag(Color bg)
@@ -664,7 +656,6 @@ namespace KrosPlus
             // Draw in a 1080-line virtual screen so the text has the same size on every display.
             scale = Mathf.Max(1f, Screen.height / 1080f);
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
-            try { if (showSettings) DrawSettings(); } catch (Exception e) { Debug.LogWarning("[KrosPlus] settings panel: " + e.Message); }
             var fight = OmgMain.FightInfo;
             if (fight == null || OmgMain.Playground == null || OmgMain.FrontGameUI == null || !Ours(fight) || SafeIsTuto(fight)) return;
             if (!ReferenceEquals(fight, Tracker.Fight)) return;
@@ -809,7 +800,7 @@ namespace KrosPlus
                 foreach (var g in labels.GroupBy(l => l)) sb.Append("• ").Append(g.Key).Append(g.Count() > 1 ? "  ×" + g.Count() : "").Append('\n');
             }
             if (pile) AppendTheirPile(sb, fight);
-            sb.Append("<color=#aaaaaa>F8 hides").Append(Settings.DeckTracker ? " · click your pile or F7 for your deck" : "").Append(" · F9 settings</color>");
+            sb.Append("<color=#aaaaaa>F8 hides").Append(Settings.DeckTracker ? " · click your pile or F7 for your deck" : "").Append("</color>");
             var content = new GUIContent(sb.ToString());
             // Long lines ("Brotherhood of the Forgotten (Oropo T5)") wrap.
             if (boxWrap == null) boxWrap = new GUIStyle(box) { wordWrap = true };
@@ -830,27 +821,6 @@ namespace KrosPlus
             sb.Append('\n');
         }
 
-        // F9: a checkbox per feature, saved to KrosPlus.json at once.
-        void DrawSettings()
-        {
-            float w = 560f, rowH = 64f, top = 46f, h = top + Settings.All.Count * rowH + 30f;
-            var area = new Rect((W - w) / 2f, (H - h) / 2f, w, h);
-            GUI.Label(area, GUIContent.none, panel);
-            GUI.Label(new Rect(area.x + 16f, area.y + 12f, w - 32f, 26f), "<b>KrosPlus</b>   <color=#999999>F9 closes</color>", small);
-            float y = area.y + top;
-            bool changed = false;
-            foreach (var f in Settings.All)
-            {
-                // The whole row switches the feature; the labels on top of it do not take the click.
-                if (GUI.Button(new Rect(area.x + 8f, y - 2f, w - 16f, rowH - 4f), GUIContent.none, rowButton)) { f.On = !f.On; changed = true; }
-                GUI.Label(new Rect(area.x + 16f, y + 3f, 46f, 22f), f.On ? "ON" : "OFF", f.On ? pillOn : pillOff);
-                GUI.Label(new Rect(area.x + 74f, y + 1f, w - 90f, 24f), "<b>" + f.Title + "</b>", small);
-                GUI.Label(new Rect(area.x + 74f, y + 24f, w - 90f, rowH - 28f), f.Help, help);
-                y += rowH;
-            }
-            GUI.Label(new Rect(area.x + 16f, y + 2f, w - 32f, 22f), "Click a row to switch it. Kept for your next games too.", help);
-            if (changed) Settings.Save();
-        }
 
         // "AI" beside the opponent's name in matches against the computer, including the ranked and
         // unranked matches against a hidden AI, which the game shows like a real player.

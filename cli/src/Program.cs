@@ -31,8 +31,8 @@ Options:
   --limit <n>           history: how many matches (default 20)
   --version             Print the version
 
-Feature changes apply while the game runs (within two seconds). In the game, F9 opens the same
-switches.
+Feature changes apply while the game runs (within two seconds). In the game, the KROSPLUS item
+in the game's menu (the gear) opens the same switches.
 
 The sound fix: on macOS a game update sometimes leaves out fmodstudio.bundle, the plugin all the
 game's audio goes through, and the game is silent from then on. Each time krosplus runs while the
@@ -79,7 +79,7 @@ try
         {
             var inst = new Installer(Game.Locate(gameDir));
             inst.Install();
-            Report(inst, "Installed. Start Krosmaga: the overlay shows in matches, F9 opens its settings.");
+            Report(inst, "Installed. Start Krosmaga: the overlay shows in matches; its settings are in the game's menu (the gear).");
             return 0;
         }
         case "uninstall":

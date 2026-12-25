@@ -125,6 +125,15 @@ fonts (Bernard MT Condensed for titles, Roboto Condensed for text). Copies keep 
 animations and sounds; the game's other scripts are removed from them and their saved click
 handlers switched off, so they only do what KrosPlus asks.
 
+The settings item in the game's menu (the gear) is a copy of its SETTINGS button, placed under it;
+the copy keeps the game's text component but not its translator, which would write SETTINGS back.
+The game only switches its own buttons on and off by state, so the item shows in the main menu and
+in matches alike. Its window is built like the history table, with one row per feature: the rows
+take the light blue the game's options use under the pointer, and the switch is the popup's blue
+button (ON) or pink one (OFF). While the settings window or the history table is open, Esc closes
+it and nothing else: KrosPlus registers with the game's own shortcut handler, which offers a key to
+the newest handler first, as the game's dropdowns do, so the game's menu does not open behind it.
+
 ## The sound fix (macOS)
 
 Krosmaga plays all of its audio through FMOD, loaded from `Krosmaga.app/Contents/PlugIns/fmodstudio.bundle`.
@@ -158,5 +167,5 @@ the files' permissions and the bundle's code signature.
 }
 ```
 
-The mod reads it again whenever it changes (checked every two seconds); the F9 panel writes it. A
+The mod reads it again whenever it changes (checked every two seconds); the settings window in the game writes it. A
 missing key means on.

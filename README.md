@@ -49,7 +49,8 @@ the install; `krosplus status` tells you, and `krosplus install` puts it back.
 
 ## Choose the features
 
-In a match, press **F9**: a checkbox per feature. Or, from a terminal (the game may be running;
+In the game, open the menu (the gear at the top right) and choose **KROSPLUS**: an ON/OFF switch
+per feature, in the menu or during a match. Or, from a terminal (the game may be running;
 the change applies within two seconds):
 
 ```sh
@@ -69,7 +70,6 @@ krosplus gui
 |---|---|
 | F7 | Your pile (or click it) |
 | F8 | Hide or show the opponent hand tags |
-| F9 | KrosPlus settings |
 
 ## Fix the game's sound (macOS)
 
@@ -142,7 +142,7 @@ match history stays in `matches.db` (delete it yourself if you want it gone).
 
 Built for Krosmaga 1.17.7 (Unity 2022.3, Mono), for macOS and Windows. On Windows 11 the installer
 finds the game, installs, updates and uninstalls, the overlay loads (`[KrosPlus] loaded` in the
-log) and its F9 panel and switches work; a whole match with the overlay has so far been played on
+log) and its settings and switches work; a whole match with the overlay has so far been played on
 macOS only. Match history and replays have been checked on macOS (record, replay to the end,
 pause, speed, leave, then play on); on Windows they use the system's `winsqlite3.dll` and are not
 checked yet. Reports welcome.

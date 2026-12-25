@@ -18,7 +18,7 @@ Every `krosplus` command accepts `--json` and exits 0 on success, 1 on error (th
 5. **Features.** `krosplus list --json` gives the keys. Ask which ones the user wants, then
    `krosplus disable <key>...` / `krosplus enable <key>...` (or `all`). This works while the game
    runs.
-6. **Tell the user:** start Krosmaga; F9 in a match opens the same switches; after a game update,
+6. **Tell the user:** start Krosmaga; the KROSPLUS item in the game's menu (the gear) opens the same switches; after a game update,
    run `krosplus install` again (`status` reports `"installed": false` then).
 
 **No sound in the game (macOS).** `krosplus status --json`: if `sound.pluginPresent` is false,
