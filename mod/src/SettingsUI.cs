@@ -146,6 +146,7 @@ namespace KrosPlus
         {
             if (settings != null && settings.activeSelf) CloseSettings();
             else if (confirm != null) CloseConfirm();
+            else if (EscapeFilters()) { }
             else if (table != null) table.SetActive(false);
             return true;
         }

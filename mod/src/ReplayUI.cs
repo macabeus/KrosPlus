@@ -43,6 +43,7 @@ namespace KrosPlus
             {
                 EnsureMenuItem();
                 UpdateVersus();
+                UpdateFilters();
                 var state = MainStateMachine.Instance != null ? MainStateMachine.Instance.CurrentState : null;
                 bool inMenu = state is MainMenuState && !Replayer.Active && Settings.MatchHistory;
                 if (inMenu || Replayer.Active) EnsureLook();
@@ -126,7 +127,7 @@ namespace KrosPlus
 
         // The game's scripts that only draw text, animate and play sounds: kept on copies. The
         // text (BetterText) stays and its translator goes, or it would write the game's word back.
-        static readonly HashSet<string> keep = new HashSet<string> { "BetterText", "AudioEventUIButton", "AudioEventUISelectable", "Highlightable", "BlinkAlphaImage" };
+        static readonly HashSet<string> keep = new HashSet<string> { "BetterText", "AudioEventUIButton", "AudioEventUISelectable", "Highlightable", "BlinkAlphaImage", "InputFieldExtended" };
         static readonly HashSet<string> described = new HashSet<string>();
 
         // A copy of a game object without the game's other scripts, its click handlers switched off.
@@ -134,7 +135,8 @@ namespace KrosPlus
         {
             var go = Instantiate(source, parent, false);
             var removed = new List<string>();
-            foreach (var mb in go.GetComponentsInChildren<MonoBehaviour>(true))
+            // Last first: a script goes before the one it requires.
+            foreach (var mb in go.GetComponentsInChildren<MonoBehaviour>(true).Reverse())
             {
                 var type = mb.GetType();
                 if ((type.Namespace ?? "").StartsWith("UnityEngine", StringComparison.Ordinal) || keep.Contains(type.Name)) continue;
@@ -212,8 +214,10 @@ namespace KrosPlus
             EnsureCanvas();
             if (table == null) MakeTable();
             CloseConfirm();
+            CloseList();
             table.SetActive(true);
             Fill();
+            if (filterBar == null) StartCoroutine(LoadFilters());
         }
 
         void MakeTable()
@@ -228,20 +232,20 @@ namespace KrosPlus
             dimButton.onClick.AddListener(() => table.SetActive(false));
 
             var panel = Node("Panel", table.transform);
-            Place(panel, 0, 0, 1320, 800);
+            Place(panel, 0, 0, 1320, 880);
             Frame(panel);
             panel.AddComponent<Button>().transition = Selectable.Transition.None;   // clicks on the panel stay on it
 
-            Label(panel.transform, "MATCH HISTORY", 52, TextAnchor.MiddleCenter, titleColor, 0, 335, 900, 70, title: true);
-            Btn(panel.transform, "CLOSE", 0, -345, 200, 58, () => table.SetActive(false), 26, pink: true);
+            Label(panel.transform, "MATCH HISTORY", 52, TextAnchor.MiddleCenter, titleColor, 0, 375, 900, 70, title: true);
+            Btn(panel.transform, "CLOSE", 0, -385, 200, 58, () => table.SetActive(false), 26, pink: true);
 
             var cols = Columns();
             var header = Node("Header", panel.transform);
-            Place(header, 0, 275, 1240, 40);
+            Place(header, 0, 243, 1240, 40);
             foreach (var c in cols) Label(header.transform, c.Title, 24, c.Align, new Color(0.55f, 0.75f, 1f), c.X, 0, c.W, 40, title: true);
 
             var view = Node("View", panel.transform);
-            Place(view, 0, -20, 1240, 540);
+            Place(view, 0, -52, 1240, 540);
             view.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.3f);
             view.AddComponent<RectMask2D>();
             var content = Node("Rows", view.transform);
@@ -252,8 +256,8 @@ namespace KrosPlus
             scroll.content = rowsContent; scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 40f; scroll.viewport = view.GetComponent<RectTransform>();
 
-            message = Label(panel.transform, "", 26, TextAnchor.MiddleCenter, new Color(1f, 0.42f, 0.5f), 0, -20, 1100, 60);
-            footer = Label(panel.transform, "", 16, TextAnchor.MiddleCenter, new Color(0.6f, 0.64f, 0.78f), 0, -300, 1240, 30);
+            message = Label(panel.transform, "", 26, TextAnchor.MiddleCenter, new Color(1f, 0.42f, 0.5f), 0, -52, 1100, 60);
+            footer = Label(panel.transform, "", 16, TextAnchor.MiddleCenter, new Color(0.6f, 0.64f, 0.78f), 0, -337, 1240, 30);
         }
 
         struct Col { public string Title; public float X, W; public TextAnchor Align; }
@@ -268,34 +272,44 @@ namespace KrosPlus
             return list;
         }
 
-        void Fill()
+        const int MaxRows = 300;
+
+        void Fill(bool fromTop = false)
         {
             foreach (Transform t in rowsContent) Destroy(t.gameObject);
             message.text = Replayer.Error ?? "";
-            var rows = new List<object[]>();
-            int total = 0;
+            var all = new List<Entry>();
             try
             {
                 using (var db = HistoryDb.Open(readOnly: true))
                     if (db != null && Convert.ToInt64(db.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='matches'")) > 0)
                     {
-                        rows = db.Query(@"SELECT id, started_at, game_type, my_god, opponent_god, opponent_name, opponent_is_ai,
-                                          result, turns, duration_s, replayable, watched FROM matches ORDER BY started_at DESC, id DESC LIMIT 300");
-                        total = Convert.ToInt32(db.Scalar("SELECT COUNT(*) FROM matches"));
+                        foreach (var r in db.Query(@"SELECT id, started_at, game_type, my_god, opponent_god, opponent_name, opponent_is_ai,
+                                          result, turns, duration_s, replayable, watched FROM matches ORDER BY started_at DESC, id DESC"))
+                            all.Add(new Entry
+                            {
+                                Row = r, Mine = r[3] as string, Theirs = r[4] as string, Result = ResultText(r[7] as string),
+                                Mode = Mode(r[2] as string, Convert.ToInt64(r[11] ?? 0L) == 1),
+                                Opponent = Nick(r[5] as string, Convert.ToInt64(r[6] ?? 0L) == 1),
+                            });
                     }
             }
             catch (Exception e) { message.text = "The match history could not be read."; Debug.LogWarning("[KrosPlus] history read: " + e.Message); }
 
+            FillFilters(all);
+            var found = all.Where(Passes).ToList();
+            var rows = found.Take(MaxRows).ToList();
             if (rows.Count == 0 && string.IsNullOrEmpty(message.text))
-                message.text = "No history yet. Play a match first.";
-            footer.text = total + (total == 1 ? " match" : " matches") + " saved on this computer · " + ShortPath(HistoryDb.FilePath);
+                message.text = all.Count == 0 ? "No history yet. Play a match first." : "No match fits these filters.";
+            footer.text = Summary(found, all.Count) + (found.Count > MaxRows ? " · the newest " + MaxRows + " are listed" : "") + " · " + ShortPath(HistoryDb.FilePath);
 
             var cols = Columns();
             const float rowH = 58f;
             rowsContent.sizeDelta = new Vector2(0, rows.Count * rowH);
+            if (fromTop) rowsContent.anchoredPosition = Vector2.zero;
             for (int i = 0; i < rows.Count; i++)
             {
-                var r = rows[i];
+                var r = rows[i].Row;
                 var row = Node("Row", rowsContent);
                 var rt = row.GetComponent<RectTransform>();
                 rt.anchorMin = new Vector2(0.5f, 1); rt.anchorMax = new Vector2(0.5f, 1); rt.pivot = new Vector2(0.5f, 1);
@@ -306,11 +320,11 @@ namespace KrosPlus
                 string result = r[7] as string;
                 bool ai = Convert.ToInt64(r[6] ?? 0L) == 1;
                 bool replayable = Convert.ToInt64(r[10] ?? 0L) == 1 && result != null;
-                string opp = Nick(r[5] as string, ai);
+                string opp = rows[i].Opponent;
                 var white = new Color(0.95f, 0.96f, 1f);
                 var cells = new[]
                 {
-                    When(r[1] as string), Mode(r[2] as string, Convert.ToInt64(r[11] ?? 0L) == 1), (r[3] as string) ?? "?",
+                    When(r[1] as string), rows[i].Mode, (r[3] as string) ?? "?",
                     ((r[4] as string) ?? "?") + "  <color=#9aa6c8>" + opp + "</color>", ResultText(result),
                     r[8] == null ? "–" : Convert.ToString(r[8], CultureInfo.InvariantCulture), Length(r[9]),
                 };

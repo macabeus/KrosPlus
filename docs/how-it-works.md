@@ -153,6 +153,11 @@ component, which writes the version into its text once. KrosPlus finds those lab
 and adds its own version: `1.17.7.310648 · KrosPlus: 0.2.0`. It shows whichever features are on,
 so it also tells that KrosPlus loaded.
 
+The match history's filters (`HistoryFilters.cs`) are copies of the card collection's god dropdown and
+search field, from the bundle the game loads for that screen (`ui/menus/cardcollectionui`). KrosPlus
+loads it the first time the history opens and keeps it loaded. If a game update moves those parts, the
+history still opens, without filters, and the log says so.
+
 ## The sound fix (macOS)
 
 Krosmaga plays all of its audio through FMOD, loaded from `Krosmaga.app/Contents/PlugIns/fmodstudio.bundle`.
