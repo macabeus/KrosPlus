@@ -53,7 +53,7 @@ _db = None
 
 
 # The layout of the tables these scripts read (HistorySchema.Version in the mod).
-SCHEMA = 1
+SCHEMA = 2   # 2: matches gained my_wins, my_losses, opponent_wins, opponent_losses
 
 
 def connect():
