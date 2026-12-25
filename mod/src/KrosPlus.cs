@@ -923,17 +923,20 @@ namespace KrosPlus
         void DrawHandSize(int n, HandView hv, Transform dummy, bool left)
         {
             // From the cards resting in the hand: their outer edge, and the middle of their visible
-            // part. A card being played stays in the hand's list while it flies to the board, and
-            // one can be dragged away: neither moves the counter. The median height ignores a card
-            // raised under the mouse.
+            // part. A card being played stays in the hand's list while it flies to the board: it
+            // does not count. A card under the mouse or being dragged counts at its place in the
+            // hand, so the counter stays still.
             float edge = left ? float.MaxValue : float.MinValue;
-            var cards = new List<(CardView view, Rect r, float cy)>();
+            var cards = new List<(Rect r, float cy)>();
+            var raised = new List<Rect>();   // where those cards are drawn meanwhile
             if (hv != null)
                 foreach (var view in hv.Cards)
-                    if (view != null && view.gameObject.activeInHierarchy && !LeavingHand(view) && Faces.ScreenRect(view, out var r))
+                    if (view != null && view.gameObject.activeInHierarchy && !LeavingHand(view) && Faces.ScreenRect(view, out var r, atRest: true))
                     {
                         float top = Mathf.Max(0f, Screen.height - r.yMax), bottom = Mathf.Min(Screen.height, Screen.height - r.yMin);
-                        cards.Add((view, r, (top + bottom) / 2f));
+                        cards.Add((r, (top + bottom) / 2f));
+                        if (Faces.ScreenRect(view, out var drawn) &&
+                            (drawn.height > r.height * 1.05f || (drawn.center - r.center).magnitude > r.height * 0.05f)) raised.Add(drawn);
                     }
             float cy;
             if (cards.Count > 0)
@@ -941,7 +944,7 @@ namespace KrosPlus
                 var mid = cards.OrderBy(c => c.cy).ElementAt(cards.Count / 2);
                 cy = mid.cy;
                 foreach (var c in cards)
-                    if (Mathf.Abs(c.cy - cy) < mid.r.height * 0.5f || c.view.IsPreviewedStayUp)
+                    if (Mathf.Abs(c.cy - cy) < mid.r.height * 0.5f)
                         edge = left ? Mathf.Min(edge, c.r.xMin) : Mathf.Max(edge, c.r.xMax);
             }
             else
@@ -955,6 +958,11 @@ namespace KrosPlus
             float x = left ? edge / scale - StackW - 16f : edge / scale + 16f;
             float y = cy / scale - StackH / 2f;
             x = Mathf.Clamp(x, 6f, W - StackW - 12f); y = Mathf.Clamp(y, 8f, H - StackH - 6f);
+
+            // A raised card goes over the counter. KrosPlus draws above the whole game, so the
+            // counter is left out while one covers it.
+            var stack = Rect.MinMaxRect(x * scale, Screen.height - (y + StackH) * scale, (x + StackW + 8f) * scale, Screen.height - (y - 7f) * scale);
+            if (raised.Any(c => c.Overlaps(stack))) return;
 
             // The card behind, turned a little around its own centre. Built on the current matrix,
             // which holds the 1080-line scale (GUIUtility.RotateAroundPivot puts the pivot outside
@@ -1162,7 +1170,9 @@ namespace KrosPlus
         }
 
         // The card's rectangle on screen (pixels, origin bottom-left), from its visual's corners.
-        public static bool ScreenRect(CardView view, out Rect r)
+        // atRest: at its place in the hand, even while the game shows it enlarged or dragged (the
+        // game moves and scales only the card's visual, and puts it back at this position).
+        public static bool ScreenRect(CardView view, out Rect r, bool atRest = false)
         {
             r = default;
             var rt = view.Visual != null ? view.Visual.transform as RectTransform : null;
@@ -1170,7 +1180,13 @@ namespace KrosPlus
             if (rt == null) return false;
             var cam = CameraFor(view.transform);
             var corners = new Vector3[4];
-            rt.GetWorldCorners(corners);
+            if (atRest && view.Visual != null && rt == view.Visual.transform && rt.parent != null)
+            {
+                var q = rt.rect;
+                corners[0] = new Vector3(q.xMin, q.yMin); corners[1] = new Vector3(q.xMin, q.yMax); corners[2] = new Vector3(q.xMax, q.yMax); corners[3] = new Vector3(q.xMax, q.yMin);
+                for (int i = 0; i < 4; i++) corners[i] = rt.parent.TransformPoint(view.OriginalVisualPosition + corners[i]);
+            }
+            else rt.GetWorldCorners(corners);
             float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
             foreach (var c in corners)
             {
