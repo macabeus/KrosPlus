@@ -714,9 +714,7 @@ namespace KrosPlus
                 if (top.Any(r => Tracker.Key(r.Card) == Tracker.Key(l.Card))) sb.Append(" <color=#88ccff>(top)</color>");
                 sb.Append("   <color=#aaaaaa>").Append(Pct(Chance(l), denom)).Append("</color>\n");
             }
-            sb.Append("\n<color=#aaaaaa>Click the pile or press F7 to close</color>");
-
-            var content = new GUIContent(sb.ToString());
+            var content = new GUIContent(sb.ToString().TrimEnd('\n'));
             float w = 380f, h = Mathf.Min(box.CalcHeight(content, w) + 6f, H - 40f);
             var area = new Rect(W - w - 20f, (H - h) / 2f, w, h);
             GUI.Box(area, GUIContent.none);
@@ -800,8 +798,7 @@ namespace KrosPlus
             // Group identical labels: "drawn T3 ×2".
             foreach (var g in labels.GroupBy(l => l)) sb.Append("• ").Append(g.Key).Append(g.Count() > 1 ? "  ×" + g.Count() : "").Append('\n');
             AppendTheirPile(sb, fight);
-            sb.Append("<color=#aaaaaa>F8 hides").Append(Settings.DeckTracker ? " · click your pile or F7 for your deck" : "").Append("</color>");
-            var content = new GUIContent(sb.ToString());
+            var content = new GUIContent(sb.ToString().TrimEnd('\n'));
             // Long lines ("Brotherhood of the Forgotten (Oropo T5)") wrap.
             if (boxWrap == null) boxWrap = new GUIStyle(box) { wordWrap = true };
             float w = 300f, h = boxWrap.CalcHeight(content, w);
