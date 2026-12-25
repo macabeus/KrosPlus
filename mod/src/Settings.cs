@@ -34,6 +34,8 @@ namespace KrosPlus
                 Help = "A panel at the top left: the opponent's hand card by card, their pile size, and the minions they will draw next (Paws Off) or last (crossed the border). F8 hides it." },
             new Feature { Key = "aiNote", Title = "AI note", On = true,
                 Help = "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included." },
+            new Feature { Key = "opponentRecord", Title = "Opponent record", On = true,
+                Help = "The opponent's win rate and games played, on the versus screen and when you point at their name." },
             new Feature { Key = "handCounter", Title = "Hand sizes", On = true,
                 Help = "The number of cards in each hand, on a small card stack: yours left of your hand, the opponent's right of theirs." },
             new Feature { Key = "history", Title = "Match history", On = true,
@@ -45,6 +47,7 @@ namespace KrosPlus
         public static bool RevealedFaces => Get("revealedFaces");
         public static bool OpponentPanel => Get("opponentPanel");
         public static bool AiNote => Get("aiNote");
+        public static bool OpponentRecord => Get("opponentRecord");
         public static bool HandCounter => Get("handCounter");
         public static bool MatchHistory => Get("history");
 

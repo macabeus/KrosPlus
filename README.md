@@ -11,6 +11,7 @@ Each feature can be turned on or off.
 | **Revealed cards** | Those known cards drawn face up in the opponent's hand, with a large copy when you hover one. |
 | **Opponent panel** | A panel at the top left: the opponent's hand card by card (the same labels as the tags), their pile size, and the minions they will draw next or last. **F8** hides it. Turn it off and keep the tags, or the other way round. |
 | **AI note** | "AI" beside the opponent's name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
+| **Opponent record** | The opponent's win rate and games played ("54% · 812 games"), from the career totals the server sends to both players: under their name on the versus screen, and when you point at their name in the match. Not shown against the AI. |
 | **Hand sizes** | The number of cards in each hand, on a small stack of cards: yours left of your hand, the opponent's right of theirs. |
 | **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. |
 

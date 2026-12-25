@@ -42,6 +42,7 @@ namespace KrosPlus
             try
             {
                 EnsureMenuItem();
+                UpdateVersus();
                 var state = MainStateMachine.Instance != null ? MainStateMachine.Instance.CurrentState : null;
                 bool inMenu = state is MainMenuState && !Replayer.Active && Settings.MatchHistory;
                 if (inMenu || Replayer.Active) EnsureLook();

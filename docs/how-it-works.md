@@ -164,6 +164,7 @@ the files' permissions and the bundle's code signature.
     "revealedFaces": true,
     "opponentPanel": true,
     "aiNote": true,
+    "opponentRecord": true,
     "handCounter": true,
     "history": true
   }
