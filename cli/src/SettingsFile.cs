@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace KrosPlus.Cli;
 
-// KrosPlus.json beside the mod: { "features": { "deckTracker": true, ... } }. The mod checks it
+// KrosPlus.json beside the mod: { "features": { "cardTracker": true, ... } }. The mod checks it
 // every two seconds, so a change applies while the game runs. Missing keys mean "on".
 public sealed class SettingsFile
 {

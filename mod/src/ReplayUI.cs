@@ -3,7 +3,7 @@
 //  * a round-arrow button in the top bar, beside the game's settings button (a copy of it), shown
 //    in the main menu;
 //  * the match history table, framed like the game's menus, with a Replay button on each match;
-//  * during a replay, a small bar: turn, pause, speed, leave;
+//  * during a replay, a small bar: turn, pause, speed, the opponent's hidden cards, leave;
 //  * the KrosPlus settings, from an item in the game's own menu (SettingsUI.cs).
 //
 // Copies keep the game's look (sprites, fonts, colours, hover and click animations) but lose the
@@ -27,7 +27,7 @@ namespace KrosPlus
 
         GameObject topButton, canvasRoot, table, bar;
         RectTransform rowsContent;
-        Text barTurn, barPause, footer, message;
+        Text barTurn, barPause, barCards, footer, message;
         readonly List<Text> speedLabels = new List<Text>();
         GameMenuUI gameMenu;
         Font font;
@@ -461,24 +461,26 @@ namespace KrosPlus
             bar = Node("Replay bar", canvasRoot.transform);
             var rt = bar.GetComponent<RectTransform>();
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f); rt.pivot = new Vector2(0.5f, 1f);
-            rt.sizeDelta = new Vector2(640, 64); rt.anchoredPosition = new Vector2(0, -112);
+            rt.sizeDelta = new Vector2(800, 64); rt.anchoredPosition = new Vector2(0, -112);
             Frame(bar);
-            Label(bar.transform, "REPLAY", 30, TextAnchor.MiddleLeft, titleColor, -250, 0, 110, 60, title: true);
-            barTurn = Label(bar.transform, "", 21, TextAnchor.MiddleLeft, Color.white, -150, 0, 130, 60);
-            barPause = Btn(bar.transform, "PAUSE", -10, 0, 108, 44, Replayer.TogglePause, 20);
+            Label(bar.transform, "REPLAY", 30, TextAnchor.MiddleLeft, titleColor, -330, 0, 110, 60, title: true);
+            barTurn = Label(bar.transform, "", 21, TextAnchor.MiddleLeft, Color.white, -230, 0, 130, 60);
+            barPause = Btn(bar.transform, "PAUSE", -90, 0, 108, 44, Replayer.TogglePause, 20);
             speedLabels.Clear();
             for (int i = 0; i < Replayer.Speeds.Length; i++)
             {
                 float s = Replayer.Speeds[i];
-                speedLabels.Add(Btn(bar.transform, s.ToString(CultureInfo.InvariantCulture) + "×", 84 + i * 54, 0, 50, 44, () => Replayer.SetSpeed(s), 22));
+                speedLabels.Add(Btn(bar.transform, s.ToString(CultureInfo.InvariantCulture) + "×", 4 + i * 54, 0, 50, 44, () => Replayer.SetSpeed(s), 22));
             }
-            Btn(bar.transform, "LEAVE", 262, 0, 96, 44, Leave, 20, pink: true);
+            barCards = Btn(bar.transform, "HIDE CARDS", 218, 0, 146, 44, ReplayHidden.Toggle, 18);
+            Btn(bar.transform, "LEAVE", 342, 0, 96, 44, Leave, 20, pink: true);
         }
 
         void RefreshBar()
         {
             barTurn.text = "Turn " + Math.Max(Replayer.Turn, 0) + " / " + Replayer.LastTurn;
             barPause.text = Replayer.Paused ? "PLAY" : "PAUSE";
+            barCards.text = ReplayHidden.Shown ? "HIDE CARDS" : "SHOW CARDS";
             for (int i = 0; i < speedLabels.Count; i++)
                 speedLabels[i].color = Math.Abs(Replayer.Speeds[i] - Replayer.Speed) < 0.01f ? new Color(1f, 0.85f, 0.35f) : Color.white;
         }

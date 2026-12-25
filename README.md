@@ -6,16 +6,11 @@ Each feature can be turned on or off.
 
 | Feature | What it shows |
 |---|---|
-| **Deck tracker** | Click your pile (or press **F7**): the cards left in it, the chance that the next card is a minion or a spell, and the cards put back on top (Paws Off, Indie) or at the bottom (crossed the border). |
-| **Opponent hand tags** | A tag on each card in the opponent's hand: the turn it was drawn, and what it is when that is public (a Curse from a prism, a Jiji Hair from Jiji, an Orb from a NECRO minion, a card that came back from the board, Felinor's and Remus' dice, Orb fusions), or what kind of card it is (a Bow Meow fetched by Mumbow Meow Jumble, a Minion by Hunter, one of your cards taken by Goud Drawr). **F8** hides it. |
-| **Revealed cards** | Those known cards drawn face up in the opponent's hand, with a large copy when you hover one. |
-| **Opponent panel** | A panel at the top left: the opponent's hand card by card (the same labels as the tags), their pile size, and the minions they will draw next or last. **F8** hides it. Turn it off and keep the tags, or the other way round. |
-| **AI note** | "AI" beside the opponent's name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
-| **Opponent record** | The opponent's win rate and games played ("54% · 812 games"), from the career totals the server sends to both players: under their name on the versus screen, and when you point at their name in the match. Not shown against the AI. |
-| **Met before** | Your earlier matches against this opponent, from the match history on your computer: "Met 3 times · you won 2" and "Last: Iop, 5 days ago", below their record in both places. |
-| **Hand sizes** | The number of cards in each hand, on a small stack of cards: yours left of your hand, the opponent's right of theirs. |
-| **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. |
-| **Hidden cards in replays** | In a replay of a finished match, the cards in the opponent's hand that they play or reveal later, face up from the moment they hold them. Never during a match. |
+| **Card tracker** | Click your pile (or press **F7**): the cards left in it, the chance that the next card is a minion or a spell, and the cards put back on top (Paws Off, Indie) or at the bottom (crossed the border). Also the number of cards in each hand, on a small stack of cards. |
+| **Opponent's hand** | A tag on each card in the opponent's hand: the turn it was drawn, and what it is when that is public (a Curse from a prism, a Jiji Hair from Jiji, an Orb from a NECRO minion, a card that came back from the board, Felinor's and Remus' dice, Orb fusions), or what kind of card it is (a Bow Meow fetched by Mumbow Meow Jumble, a Minion by Hunter, one of your cards taken by Goud Drawr). Known cards are drawn face up, with a large copy when you hover one. **F8** hides both. |
+| **Opponent panel** | A panel at the top left: the opponent's hand card by card (the same labels as the tags), their pile size, and the minions they will draw next or last. **F8** hides it. |
+| **Opponent info** | On the versus screen and when you point at their name: the opponent's win rate and games played ("54% · 812 games"), and your earlier matches against them ("Met 3 times · you won 2", "Last: Iop, 5 days ago"). "AI" beside the name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
+| **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. A replay shows the cards in the opponent's hand that they play or reveal later; **HIDE CARDS** in the replay bar turns that off. |
 
 ![A match with KrosPlus: the opponent's hand tags at the top left, your pile at the right](docs/images/overlay.jpg)
 
@@ -57,7 +52,7 @@ the change applies within two seconds):
 
 ```sh
 krosplus list                          # the features and what each does
-krosplus disable revealedFaces aiNote  # turn some off
+krosplus disable opponentPanel         # turn one off (or several)
 krosplus enable all                    # turn everything back on
 krosplus status                        # installed? which features are on?
 ```
@@ -71,7 +66,7 @@ krosplus gui
 | Key | In a match |
 |---|---|
 | F7 | Your pile (or click it) |
-| F8 | Hide or show the opponent hand tags and panel |
+| F8 | Hide or show the opponent's hand tags, face-up cards and panel |
 
 ## Fix the game's sound (macOS)
 
@@ -101,7 +96,7 @@ In the main menu, the round-arrow button beside the settings button opens your m
 date, mode, gods, opponent, result, turns and length of each match. The bin beside a match deletes
 it from your computer, after you confirm (there is no undo). **Replay** plays the match
 again from your side, through the game's own spectator view: every card, move and attack as it
-happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A bar at the top pauses it (or press Space), changes the speed, or leaves; the game
+happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A bar at the top pauses it (or press Space), changes the speed, hides or shows the opponent's known cards, or leaves; the game
 menu's *Stop watching* leaves too. The overlay works in a replay as in the match: the opponent's
 hand tags and known cards, the hand sizes, and your pile (F7), counted from the deck you played
 that match with. You stay connected (chat, friends) while you watch; your friends

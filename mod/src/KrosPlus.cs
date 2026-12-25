@@ -561,18 +561,18 @@ namespace KrosPlus
 
             if (Time.unscaledTime > nextSave) { nextSave = Time.unscaledTime + 1f; Tracker.Save(); }
             if (Input.GetKeyDown(KeyCode.F7)) TogglePile();
-            if (!Settings.DeckTracker) showDeck = false;
+            if (!Settings.CardTracker) showDeck = false;
             if (Input.GetKeyDown(KeyCode.F8)) showTags = !showTags;
         }
 
-        public void TogglePile() { showDeck = Settings.DeckTracker && !showDeck; }
+        public void TogglePile() { showDeck = Settings.CardTracker && !showDeck; }
 
         void LateUpdate()
         {
             var fight = OmgMain.FightInfo;
             bool inFight = fight != null && OmgMain.Playground != null && OmgMain.FrontGameUI != null && Ours(fight) && !SafeIsTuto(fight)
                            && ReferenceEquals(fight, Tracker.Fight);
-            try { if (inFight && showTags && Settings.OpponentHand && Settings.RevealedFaces) Faces.Update(fight); else Faces.Clear(); }
+            try { if (inFight && showTags && Settings.OpponentHand) Faces.Update(fight); else Faces.Clear(); }
             catch (Exception e) { Debug.LogWarning("[KrosPlus] faces: " + e.Message); Faces.Clear(); }
         }
 
@@ -703,10 +703,10 @@ namespace KrosPlus
             if (fight == null || OmgMain.Playground == null || OmgMain.FrontGameUI == null || !Ours(fight) || SafeIsTuto(fight)) return;
             if (!ReferenceEquals(fight, Tracker.Fight)) return;
             try { if (showTags) DrawOpponentTags(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] tags: " + e.Message); }
-            try { if (Settings.AiNote) DrawAiNote(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] ai note: " + e.Message); }
-            try { if (Settings.HandCounter) DrawHandSizes(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] hand sizes: " + e.Message); }
+            try { if (Settings.OpponentInfo) DrawAiNote(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] ai note: " + e.Message); }
+            try { if (Settings.CardTracker) DrawHandSizes(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] hand sizes: " + e.Message); }
             try { if (showDeck) DrawPile(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] pile: " + e.Message); showDeck = false; }
-            try { if (Settings.OpponentRecord || Settings.MetBefore) DrawRecordHover(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] record: " + e.Message); }   // on top
+            try { if (Settings.OpponentInfo) DrawRecordHover(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] record: " + e.Message); }   // on top
         }
 
         void DrawPile(FightInfo fight)

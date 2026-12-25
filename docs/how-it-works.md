@@ -120,7 +120,8 @@ the end-of-match result handlers are emptied, as for a spectator.
 **Hidden cards in replays** (`ReplayHidden.cs`): a card keeps its instance id all match, so a card
 the opponent plays or reveals later is known from the moment they hold it. Some saved messages also
 name a hidden card, and at times the pile. A replay shows these cards face up in the hand and in gold
-in the opponent panel. Cards never revealed stay hidden. It reads only the saved match, through the
+in the opponent panel. Cards never revealed stay hidden. The bar's **HIDE CARDS** button turns
+them off, to watch without knowing. It reads only the saved match, through the
 replay's start, and only a match that has a result; outside a replay it holds nothing. Keep it so:
 the same during a match would be cheating.
 
@@ -173,16 +174,11 @@ the files' permissions and the bundle's code signature.
 ```json
 {
   "features": {
-    "deckTracker": true,
+    "cardTracker": true,
     "opponentHand": true,
-    "revealedFaces": true,
     "opponentPanel": true,
-    "aiNote": true,
-    "opponentRecord": true,
-    "metBefore": true,
-    "handCounter": true,
-    "history": true,
-    "replayHidden": true
+    "opponentInfo": true,
+    "history": true
   }
 }
 ```

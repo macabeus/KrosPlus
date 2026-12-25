@@ -109,14 +109,14 @@ public sealed class InstallerTests : IDisposable
     {
         Directory.CreateDirectory(root);
         var path = Path.Combine(root, "KrosPlus.json");
-        File.WriteAllText(path, """{"features":{"aiNote":false,"somethingNew":false}}""");
+        File.WriteAllText(path, """{"features":{"opponentInfo":false,"somethingNew":false}}""");
         var s = new SettingsFile(path);
-        Assert.False(s["aiNote"]);
-        Assert.True(s["handCounter"]);   // missing means on
-        s.Set("HANDCOUNTER", false);     // keys are case-insensitive
+        Assert.False(s["opponentInfo"]);
+        Assert.True(s["cardTracker"]);   // missing means on
+        s.Set("CARDTRACKER", false);     // keys are case-insensitive
         s.Save();
         var saved = new SettingsFile(path);
-        Assert.False(saved["handCounter"]);
+        Assert.False(saved["cardTracker"]);
         Assert.Throws<CliError>(() => s.Set("nope", true));
     }
 }

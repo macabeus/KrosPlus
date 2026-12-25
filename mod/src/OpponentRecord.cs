@@ -5,7 +5,6 @@
 // whose numbers mean nothing. Earlier matches against them (MetBefore.cs) go below it.
 
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
 using Assets.Code.Game.Main;
@@ -16,16 +15,13 @@ namespace KrosPlus
 {
     public static class OpponentRecord
     {
-        // The lines the settings ask for, or null when there is nothing to show.
+        // The record and any earlier meetings, or null when there is nothing to show.
         public static string Lines(FightInfo fight)
         {
             var record = Text(fight);
             if (record == null) return null;
-            var lines = new List<string>();
-            if (Settings.OpponentRecord) lines.Add(record);
-            var met = Settings.MetBefore ? MetBefore.For(fight) : null;
-            if (met != null) { lines.Add(met.Meetings); lines.Add(met.Last); }
-            return lines.Count == 0 ? null : string.Join("\n", lines);
+            var met = MetBefore.For(fight);
+            return met == null ? record : record + "\n" + met.Meetings + "\n" + met.Last;
         }
 
         // Null when there is nothing to show: no match, or the computer.
@@ -52,7 +48,7 @@ namespace KrosPlus
 
         void UpdateVersus()
         {
-            if (!Settings.OpponentRecord && !Settings.MetBefore) return;
+            if (!Settings.OpponentInfo) return;
             var fight = OmgMain.FightInfo;
             if (fight == null || UICreator.Instance == null) { versusState = null; return; }
             var text = AddVersusLine(fight, out var why);
@@ -74,7 +70,7 @@ namespace KrosPlus
             var plate = name.transform.parent;
             if (plate == null) { why = "no plate"; return null; }
             var text = OpponentRecord.Lines(fight);
-            if (text == null) { why = "nothing to show (AI, or a first meeting)"; return null; }
+            if (text == null) { why = "no record (AI)"; return null; }
             if (plate.Find("KrosPlus record") != null) { why = "added"; return text; }
 
             var line = Instantiate(name.gameObject, plate, false);

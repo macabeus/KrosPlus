@@ -21,41 +21,27 @@ namespace KrosPlus
 
     public static class Settings
     {
-        // Keep the keys in step with cli/Features.cs.
+        // Keep the keys in step with cli/Features.cs. A new feature joins one of these; it gets its own
+        // switch only when it takes noticeable room on the screen.
         public static readonly List<Feature> All = new List<Feature>
         {
-            new Feature { Key = "deckTracker", Title = "Deck tracker", On = true,
-                Help = "Click your pile or press F7: the cards left in it, the next-card odds, and minions put back on top or at the bottom." },
-            new Feature { Key = "opponentHand", Title = "Opponent hand tags", On = true,
-                Help = "A tag on each card in the opponent's hand: turn drawn, Curses, cards given by public effects, Orb fusions. F8 hides them." },
-            new Feature { Key = "revealedFaces", Title = "Revealed cards", On = true,
-                Help = "Known cards in the opponent's hand drawn face up, with a large copy on hover." },
+            new Feature { Key = "cardTracker", Title = "Card tracker", On = true,
+                Help = "Click your pile or press F7: the cards left in it, the next-card odds, and minions put back on top or at the bottom. Also the number of cards in each hand." },
+            new Feature { Key = "opponentHand", Title = "Opponent's hand", On = true,
+                Help = "A tag on each card in the opponent's hand: turn drawn, and what it is when that is public. Known cards are drawn face up, with a large copy on hover. F8 hides both." },
             new Feature { Key = "opponentPanel", Title = "Opponent panel", On = true,
                 Help = "A panel at the top left: the opponent's hand card by card, their pile size, and the cards they will draw next (Paws Off, Indie) or last (crossed the border). F8 hides it." },
-            new Feature { Key = "aiNote", Title = "AI note", On = true,
-                Help = "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included." },
-            new Feature { Key = "opponentRecord", Title = "Opponent record", On = true,
-                Help = "The opponent's win rate and games played, on the versus screen and when you point at their name." },
-            new Feature { Key = "metBefore", Title = "Met before", On = true,
-                Help = "Your earlier matches against this opponent, from the match history: how many, your wins, and their last god, below their record." },
-            new Feature { Key = "handCounter", Title = "Hand sizes", On = true,
-                Help = "The number of cards in each hand, on a small card stack: yours left of your hand, the opponent's right of theirs." },
+            new Feature { Key = "opponentInfo", Title = "Opponent info", On = true,
+                Help = "On the versus screen and when you point at their name: the opponent's win rate, games played, and your earlier matches against them. \"AI\" beside the name when it is the computer." },
             new Feature { Key = "history", Title = "Match history", On = true,
                 Help = "Saves every match on this computer, with a button in the main menu to see and replay them." },
-            new Feature { Key = "replayHidden", Title = "Hidden cards in replays", On = true,
-                Help = "In a replay of a finished match, shows the cards in the opponent's hand that they play or reveal later. Never during a match." },
         };
 
-        public static bool DeckTracker => Get("deckTracker");
+        public static bool CardTracker => Get("cardTracker");
         public static bool OpponentHand => Get("opponentHand");
-        public static bool RevealedFaces => Get("revealedFaces");
         public static bool OpponentPanel => Get("opponentPanel");
-        public static bool AiNote => Get("aiNote");
-        public static bool OpponentRecord => Get("opponentRecord");
-        public static bool MetBefore => Get("metBefore");
-        public static bool HandCounter => Get("handCounter");
+        public static bool OpponentInfo => Get("opponentInfo");
         public static bool MatchHistory => Get("history");
-        public static bool ReplayHidden => Get("replayHidden");
 
         static bool Get(string key) { var f = All.Find(x => x.Key == key); return f == null || f.On; }
 
@@ -76,7 +62,7 @@ namespace KrosPlus
         }
 
         // Reads the file when it changed since the last read. Unknown keys are ignored and missing
-        // ones keep their value, so an older or newer file still works.
+        // ones keep their value.
         public static void Poll()
         {
             if (Time.unscaledTime < nextPoll) return;

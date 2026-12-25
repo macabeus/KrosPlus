@@ -27,7 +27,11 @@ namespace KrosPlus
         static GameEvent listingParent;
         const int MinListing = 3;   // fewer cards say nothing about the order
 
-        static bool On => named.Count > 0 && Replayer.Active && Settings.ReplayHidden;
+        // The replay bar's HIDE CARDS button: to watch without knowing. Kept until the game closes.
+        public static bool Shown { get; private set; } = true;
+        public static void Toggle() { Shown = !Shown; }
+
+        static bool On => Shown && named.Count > 0 && Replayer.Active;
 
         public static void Clear()
         {
