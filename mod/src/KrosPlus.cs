@@ -14,7 +14,7 @@
 //    goes to the bottom of its owner's deck, Paws Off puts it on top. Both piles list them, and
 //    the opponent's later draw of one is known (the card keeps its instance).
 //  * A note beside the opponent's name when it is the AI, hidden AI matches included, and the
-//    number of cards in your hand.
+//    number of cards in each hand, beside it.
 //  * Match history and replays (History.cs, Replay.cs, ReplayUI.cs): every match is saved in a
 //    SQLite file on this computer and can be watched again from the main menu.
 
@@ -455,7 +455,8 @@ namespace KrosPlus
         bool hooked, showDeck, showTags = true;
         BoardPile hookedPile;
         float nextDeckPoll, nextSave;
-        GUIStyle box, boxWrap, small, tagPlain, tagCurse, tagKnown, badge, aiBadge;
+        GUIStyle box, boxWrap, small, tagPlain, tagCurse, tagKnown, badge, aiBadge, stackNumber;
+        float nextFontLook;
         Vector2 scroll;
         float scale = 1f;
         readonly HashSet<int> logged = new HashSet<int>();
@@ -623,7 +624,7 @@ namespace KrosPlus
 
         void Styles()
         {
-            if (box != null && tagPlain.normal.background != null && badge.normal.background != null) return;
+            if (box != null && tagPlain.normal.background != null && badge.normal.background != null && stackNumber != null) return;
             box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 15, richText = true, wordWrap = false };
             box.normal.textColor = Color.white;
             box.padding = new RectOffset(10, 10, 8, 8);
@@ -637,6 +638,7 @@ namespace KrosPlus
             badge.fontSize = 13; badge.wordWrap = false; badge.padding = new RectOffset(7, 7, 3, 3);
             aiBadge = MakeTag(new Color(0.80f, 0.40f, 0.08f, 0.95f));
             aiBadge.fontSize = 13; aiBadge.wordWrap = false; aiBadge.padding = new RectOffset(7, 7, 3, 3);
+            stackNumber = new GUIStyle(GUI.skin.label) { fontSize = 32, alignment = TextAnchor.MiddleCenter, wordWrap = false, clipping = TextClipping.Overflow };
         }
 
         static GUIStyle MakeTag(Color bg)
@@ -661,7 +663,7 @@ namespace KrosPlus
             if (!ReferenceEquals(fight, Tracker.Fight)) return;
             try { if (showTags) DrawOpponentTags(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] tags: " + e.Message); }
             try { if (Settings.AiNote) DrawAiNote(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] ai note: " + e.Message); }
-            try { if (Settings.HandCounter) DrawHandCount(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] hand count: " + e.Message); }
+            try { if (Settings.HandCounter) DrawHandSizes(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] hand sizes: " + e.Message); }
             try { if (showDeck) DrawPile(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] pile: " + e.Message); showDeck = false; }
         }
 
@@ -839,31 +841,110 @@ namespace KrosPlus
             GUI.Label(r, content, aiBadge);
         }
 
-        // The number of cards in your hand, just left of the hand.
-        void DrawHandCount(FightInfo fight)
+        // The number of cards in each hand, on a small stack of dark cards like the game's own
+        // counters: yours left of your hand, the opponent's right of theirs.
+        void DrawHandSizes(FightInfo fight)
         {
-            int n = fight.Allied.handCardCount;
-            var info = OmgMain.FrontGameUI.AlliedInfo;
-            var hv = info?.CardsHandView;
-            // Left edge from the cards; height from the hand itself, so a card raised under the mouse
-            // does not move the counter.
-            float x0 = float.MaxValue;
-            var ys = new List<float>();
+            // The numbers use the game's title font (Bernard MT Condensed), once it is loaded.
+            if (stackNumber.font == null && Time.unscaledTime > nextFontLook)
+            {
+                nextFontLook = Time.unscaledTime + 2f;
+                stackNumber.font = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name.StartsWith("bernard", StringComparison.OrdinalIgnoreCase));
+            }
+            var front = OmgMain.FrontGameUI;
+            var mine = front.AlliedInfo;
+            DrawHandSize(fight.Allied.handCardCount, mine?.CardsHandView, mine?.HandDummy, left: true);
+            var theirs = front.OpponentHandView;
+            DrawHandSize(theirs != null ? theirs.CardCount : fight.Opponent.handCardCount, theirs, null, left: false);
+        }
+
+        const float StackW = 42f, StackH = 56f;
+
+        void DrawHandSize(int n, HandView hv, Transform dummy, bool left)
+        {
+            // From the cards resting in the hand: their outer edge, and the middle of their visible
+            // part. A card being played stays in the hand's list while it flies to the board, and
+            // one can be dragged away: neither moves the counter. The median height ignores a card
+            // raised under the mouse.
+            float edge = left ? float.MaxValue : float.MinValue;
+            var cards = new List<(CardView view, Rect r, float cy)>();
             if (hv != null)
                 foreach (var view in hv.Cards)
-                    if (view != null && view.gameObject.activeInHierarchy && Faces.ScreenRect(view, out var cr)) { x0 = Mathf.Min(x0, cr.xMin); ys.Add(cr.center.y); }
-            Vector2 anchor;
-            // Height: the middle card's centre (the median ignores a card raised under the mouse).
-            if (ys.Count > 0) { ys.Sort(); anchor = new Vector2(x0, ys[ys.Count / 2]); }
-            else if (hv != null && ScreenPoint(hv.transform, out var hp)) anchor = hp;
-            else if (info?.HandDummy != null && ScreenPoint(info.HandDummy, out var dp)) anchor = dp;
-            else anchor = new Vector2(Screen.width / 2f, 90f);
-            if (x0 == float.MaxValue) x0 = anchor.x - 40f;
-            var content = new GUIContent(n + (n == 1 ? " card in hand" : " cards in hand"));
-            var sz = badge.CalcSize(content);
-            float gx = x0 / scale - sz.x - 10f;
-            float gy = (Screen.height - anchor.y) / scale - sz.y / 2f;
-            GUI.Label(new Rect(Mathf.Clamp(gx, 4f, W - sz.x - 4f), Mathf.Clamp(gy, 4f, H - sz.y - 4f), sz.x, sz.y), content, badge);
+                    if (view != null && view.gameObject.activeInHierarchy && !LeavingHand(view) && Faces.ScreenRect(view, out var r))
+                    {
+                        float top = Mathf.Max(0f, Screen.height - r.yMax), bottom = Mathf.Min(Screen.height, Screen.height - r.yMin);
+                        cards.Add((view, r, (top + bottom) / 2f));
+                    }
+            float cy;
+            if (cards.Count > 0)
+            {
+                var mid = cards.OrderBy(c => c.cy).ElementAt(cards.Count / 2);
+                cy = mid.cy;
+                foreach (var c in cards)
+                    if (Mathf.Abs(c.cy - cy) < mid.r.height * 0.5f || c.view.IsPreviewedStayUp)
+                        edge = left ? Mathf.Min(edge, c.r.xMin) : Mathf.Max(edge, c.r.xMax);
+            }
+            else
+            {
+                // No card: where the hand would be.
+                Vector2 p;
+                if (hv != null && ScreenPoint(hv.transform, out p) || dummy != null && ScreenPoint(dummy, out p)) { }
+                else p = new Vector2(Screen.width / 2f, left ? 90f : Screen.height - 60f);
+                edge = p.x; cy = Screen.height - p.y;
+            }
+            float x = left ? edge / scale - StackW - 16f : edge / scale + 16f;
+            float y = cy / scale - StackH / 2f;
+            x = Mathf.Clamp(x, 6f, W - StackW - 12f); y = Mathf.Clamp(y, 8f, H - StackH - 6f);
+
+            // The card behind, turned a little around its own centre. Built on the current matrix,
+            // which holds the 1080-line scale (GUIUtility.RotateAroundPivot puts the pivot outside
+            // that scale, so the card would land elsewhere on a large screen).
+            var was = GUI.matrix;
+            var pivot = new Vector3(x + StackW / 2f + 5f, y + StackH / 2f - 4f, 0f);
+            GUI.matrix = was * Matrix4x4.Translate(pivot) * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, 7f)) * Matrix4x4.Translate(-pivot);
+            GUI.DrawTexture(new Rect(x + 5f, y - 4f, StackW, StackH), CardShape(false));
+            GUI.matrix = was;
+            GUI.DrawTexture(new Rect(x, y, StackW, StackH), CardShape(true));
+            var text = n.ToString();
+            var area = new Rect(x, y + 1f, StackW, StackH);
+            stackNumber.normal.textColor = new Color(0f, 0f, 0f, 0.7f);
+            GUI.Label(new Rect(area.x + 1.5f, area.y + 2f, area.width, area.height), text, stackNumber);
+            stackNumber.normal.textColor = new Color(0.96f, 0.84f, 0.45f);
+            GUI.Label(area, text, stackNumber);
+        }
+
+        static readonly FieldInfo removedFromHand = typeof(CardView).GetField("m_removedFromHand", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        // A card on its way out of the hand: played (the game's own hand layout skips it too) or
+        // marked for removal.
+        static bool LeavingHand(CardView view) =>
+            view.IsBeingPlayed || removedFromHand != null && removedFromHand.GetValue(view) is bool b && b;
+
+        // A card with rounded corners: dark blue in front, grey behind.
+        static Texture2D cardFront, cardBack;
+
+        static Texture2D CardShape(bool frontCard)
+        {
+            var have = frontCard ? cardFront : cardBack;
+            if (have != null) return have;
+            const int w = 84, h = 112; const float radius = 14f, border = 2.5f;
+            var fill = frontCard ? new Color(0.11f, 0.13f, 0.19f, 0.97f) : new Color(0.24f, 0.26f, 0.31f, 0.95f);
+            var edgeColor = frontCard ? new Color(0.27f, 0.31f, 0.42f, 1f) : new Color(0.36f, 0.38f, 0.44f, 1f);
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+            for (int py = 0; py < h; py++)
+                for (int px = 0; px < w; px++)
+                {
+                    // Distance inside the rounded rectangle: negative outside.
+                    float dx = Mathf.Max(radius - (px + 0.5f), (px + 0.5f) - (w - radius), 0f);
+                    float dy = Mathf.Max(radius - (py + 0.5f), (py + 0.5f) - (h - radius), 0f);
+                    float inside = radius - Mathf.Sqrt(dx * dx + dy * dy);
+                    if (dx == 0f && dy == 0f) inside = Mathf.Min(Mathf.Min(px + 0.5f, w - px - 0.5f), Mathf.Min(py + 0.5f, h - py - 0.5f));
+                    var c = inside < border ? edgeColor : fill;
+                    c.a *= Mathf.Clamp01(inside + 0.5f);
+                    t.SetPixel(px, py, c);
+                }
+            t.Apply();
+            return frontCard ? cardFront = t : cardBack = t;
         }
 
         // Screen rectangle (pixels, origin bottom-left) of a UI text's visible characters.

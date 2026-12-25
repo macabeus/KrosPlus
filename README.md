@@ -11,7 +11,7 @@ Each feature can be turned on or off.
 | **Revealed cards** | Those known cards drawn face up in the opponent's hand, with a large copy when you hover one. |
 | **Opponent panel** | A panel at the top left: the opponent's hand card by card (the same labels as the tags), their pile size, and the minions they will draw next or last. **F8** hides it. Turn it off and keep the tags, or the other way round. |
 | **AI note** | "AI" beside the opponent's name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
-| **Hand counter** | The number of cards in your hand. |
+| **Hand sizes** | The number of cards in each hand, on a small stack of cards: yours left of your hand, the opponent's right of theirs. |
 | **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query: [Match history](docs/match-history.md). |
 | **Replays** | A button in the main menu's top bar opens your past matches; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. |
 
@@ -100,7 +100,7 @@ date, mode, gods, opponent, result, turns and length of each match. **Replay** p
 again from your side, through the game's own spectator view: every card, move and attack as it
 happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A bar at the top pauses it (or press Space), changes the speed, or leaves; the game
 menu's *Stop watching* leaves too. The overlay works in a replay as in the match: the opponent's
-hand tags and known cards, the hand counter, and your pile (F7), counted from the deck you played
+hand tags and known cards, the hand sizes, and your pile (F7), counted from the deck you played
 that match with. You stay connected (chat, friends) while you watch; your friends
 see you in the menu as before.
 
