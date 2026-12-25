@@ -24,7 +24,7 @@ public static class Features
         new Feature("history", "Match history",
             "Saves every match on this computer, with a button in the main menu to see and replay them. See: krosplus history"),
         new Feature("replayHidden", "Hidden cards in replays",
-            "In a replay of a finished match, shows the opponent's hidden cards that the saved match names, in their hand and pile. Never during a match."),
+            "In a replay of a finished match, shows the cards in the opponent's hand that they play or reveal later. Never during a match."),
     };
 
     public static Feature? Find(string key) =>

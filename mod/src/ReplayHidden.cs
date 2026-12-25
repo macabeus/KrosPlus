@@ -1,7 +1,8 @@
-// Replays only: the opponent's hidden cards that the saved match names.
+// Replays only: the opponent's hidden cards that the saved match identifies.
 //
-// Some saved messages say what a hidden card is (its cost changed, for example). Once a match is
-// over that is useful to study it, so a replay shows those cards. During a match it would be
+// A card keeps its instance id all match, so one they play, or show in any other way, later in the
+// saved match is known from the moment they hold it. Some saved messages also name a hidden card.
+// Once a match is over that is useful to study it, so a replay shows those cards. During a match it would be
 // cheating: this class reads nothing but the saved match of the replay being watched, only when that
 // match has a result, and holds nothing at any other time. Keep it that way.
 
@@ -42,17 +43,27 @@ namespace KrosPlus
             {
                 if (db == null) return;
                 if (!db.Query("SELECT 1 FROM matches WHERE id = ? AND result IS NOT NULL", matchId).Any()) return;
-                foreach (var row in db.Query("SELECT data FROM events WHERE match_id = ? AND type = 'PlayerCardCostModified'", matchId))
-                {
-                    if (!(row[0] is string json)) continue;
-                    var i = Regex.Match(json, "\"RelatedCardInstance\":(\\d+)");
-                    var c = Regex.Match(json, "\"RelatedTradingCard\":(\\d+)");
-                    if (i.Success && c.Success) named[int.Parse(i.Groups[1].Value)] = uint.Parse(c.Groups[1].Value);
-                }
+                // CardMoved gives the card, 0 when hidden; a cost change gives the card it applies to.
+                Read(db, matchId, "CardMoved", "Card", "TradingCard");
+                Read(db, matchId, "PlayerCardCostModified", "RelatedCardInstance", "RelatedTradingCard");
             }
             foreach (var m in messages)
                 if (m.Message is MulliganDoneByOpponentEvent done) foreach (var id in done.FinalCardsIds) outOfPile.Add(id);
-            Debug.Log("[KrosPlus] replay: " + named.Count + " cards named by the saved match");
+            Debug.Log("[KrosPlus] replay: " + named.Count + " cards identified by the saved match");
+        }
+
+        static void Read(Sqlite db, long matchId, string type, string instanceField, string cardField)
+        {
+            var instance = new Regex("\"" + instanceField + "\":(\\d+)");
+            var card = new Regex("\"" + cardField + "\":(\\d+)");
+            foreach (var row in db.Query("SELECT data FROM events WHERE match_id = ? AND type = ?", matchId, type))
+            {
+                if (!(row[0] is string json)) continue;
+                var i = instance.Match(json); var c = card.Match(json);
+                if (!i.Success || !c.Success) continue;
+                uint id = uint.Parse(c.Groups[1].Value);
+                if (id != 0) named[int.Parse(i.Groups[1].Value)] = id;
+            }
         }
 
         // The card behind an instance, or null.

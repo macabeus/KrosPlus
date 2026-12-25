@@ -792,7 +792,7 @@ namespace KrosPlus
                 var asset = Faces.KnownAsset(view, t);
                 bool isKnown = asset != null;
                 bool isCurse = isKnown && (uint)asset.Id == 1565;
-                // Named by the saved match only (replays): shown in gold, with when it was drawn.
+                // Identified by the saved match only (replays): shown in gold, with when it was drawn.
                 bool hidden = isKnown && (t == null || !t.Known) && ReplayHidden.Card(id) != null;
                 if (hidden) label = Tracker.Name(asset) + " · " + label;
                 else if (isKnown && (t == null || !t.Known)) label = Tracker.Name(asset);   // known to the game only

@@ -117,11 +117,12 @@ write its state file, which keeps a live match's state for a reconnection.
 Only the match's own messages are replayed: rank, quest, chat and reward messages are left out, and
 the end-of-match result handlers are emptied, as for a spectator.
 
-**Hidden cards in replays** (`ReplayHidden.cs`): some saved messages name a card that was hidden
-during the match. A replay shows those cards in gold in the opponent panel, face up in the hand, and
-lists the pile when the match names it. It reads only the saved match, through the replay's start,
-and only a match that has a result; outside a replay it holds nothing. Keep it so: the same during a
-match would be cheating.
+**Hidden cards in replays** (`ReplayHidden.cs`): a card keeps its instance id all match, so a card
+the opponent plays or reveals later is known from the moment they hold it. Some saved messages also
+name a hidden card, and at times the pile. A replay shows these cards face up in the hand and in gold
+in the opponent panel. Cards never revealed stay hidden. It reads only the saved match, through the
+replay's start, and only a match that has a result; outside a replay it holds nothing. Keep it so:
+the same during a match would be cheating.
 
 ## The UI
 

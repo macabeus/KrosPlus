@@ -14,7 +14,7 @@ Each feature can be turned on or off.
 | **Opponent record** | The opponent's win rate and games played ("54% · 812 games"), from the career totals the server sends to both players: under their name on the versus screen, and when you point at their name in the match. Not shown against the AI. |
 | **Hand sizes** | The number of cards in each hand, on a small stack of cards: yours left of your hand, the opponent's right of theirs. |
 | **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. |
-| **Hidden cards in replays** | In a replay of a finished match, the opponent's hidden cards that the saved match names, in their hand and pile. Never during a match. |
+| **Hidden cards in replays** | In a replay of a finished match, the cards in the opponent's hand that they play or reveal later, face up from the moment they hold them. Never during a match. |
 
 ![A match with KrosPlus: the opponent's hand tags at the top left, your pile at the right](docs/images/overlay.jpg)
 
