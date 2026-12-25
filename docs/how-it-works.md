@@ -56,8 +56,7 @@ sent to the server, and the game's handling of an event is the same with or with
 - **The AI note** reads `FightInfo.OpponentIsIA` and the match type (the hidden-AI ranked and
   unranked queues).
 
-The server never sends the cards an opponent draws, so KrosPlus cannot show them. Everything it
-shows was public at some point in the match.
+During a match, everything KrosPlus shows was public at some point: it never shows a hidden card.
 
 What it knows about the current match is saved every second to `KrosPlus-match.txt` in the game's
 persistent data folder, so a rejoin (after a disconnect or a restart) keeps the opponent's known
@@ -118,6 +117,12 @@ write its state file, which keeps a live match's state for a reconnection.
 Only the match's own messages are replayed: rank, quest, chat and reward messages are left out, and
 the end-of-match result handlers are emptied, as for a spectator.
 
+**Hidden cards in replays** (`ReplayHidden.cs`): some saved messages name a card that was hidden
+during the match. A replay shows those cards in gold in the opponent panel, face up in the hand, and
+lists the pile when the match names it. It reads only the saved match, through the replay's start,
+and only a match that has a result; outside a replay it holds nothing. Keep it so: the same during a
+match would be cheating.
+
 ## The UI
 
 The replay button is a copy of the game's settings button in the top bar (frame, hover and press
@@ -174,7 +179,8 @@ the files' permissions and the bundle's code signature.
     "aiNote": true,
     "opponentRecord": true,
     "handCounter": true,
-    "history": true
+    "history": true,
+    "replayHidden": true
   }
 }
 ```

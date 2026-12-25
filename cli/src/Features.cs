@@ -23,6 +23,8 @@ public static class Features
             "The number of cards in each hand, on a small card stack: yours left of your hand, the opponent's right of theirs."),
         new Feature("history", "Match history",
             "Saves every match on this computer, with a button in the main menu to see and replay them. See: krosplus history"),
+        new Feature("replayHidden", "Hidden cards in replays",
+            "In a replay of a finished match, shows the opponent's hidden cards that the saved match names, in their hand and pile. Never during a match."),
     };
 
     public static Feature? Find(string key) =>

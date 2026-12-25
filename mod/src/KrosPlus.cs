@@ -70,6 +70,8 @@ namespace KrosPlus
             catch (Exception e) { Debug.LogWarning("[KrosPlus] record event: " + e.Message); }
             try { Tracker.Observe(evt, parent); }
             catch (Exception e) { Debug.LogWarning("[KrosPlus] observe: " + e.Message); }
+            try { ReplayHidden.Observe(evt, parent); }
+            catch (Exception e) { Debug.LogWarning("[KrosPlus] replay hidden cards: " + e.Message); }
             inner.ExecuteImmediate(evt, parent);
         }
         public void StopImmediate(GameEvent evt, GameEvent parent) => inner.StopImmediate(evt, parent);
@@ -790,10 +792,14 @@ namespace KrosPlus
                 var asset = Faces.KnownAsset(view, t);
                 bool isKnown = asset != null;
                 bool isCurse = isKnown && (uint)asset.Id == 1565;
-                if (isKnown && (t == null || !t.Known)) label = Tracker.Name(asset);   // known to the game only
+                // Named by the saved match only (replays): shown in gold, with when it was drawn.
+                bool hidden = isKnown && (t == null || !t.Known) && ReplayHidden.Card(id) != null;
+                if (hidden) label = Tracker.Name(asset) + " · " + label;
+                else if (isKnown && (t == null || !t.Known)) label = Tracker.Name(asset);   // known to the game only
                 if (isKnown) known++;
                 if (isCurse) curses++;
                 labels.Add(isCurse ? "<color=#ff88ee><b>" + label + "</b></color>"
+                         : hidden ? "<color=#ffd76a><b>" + label + "</b></color>"
                          : isKnown ? "<color=#88ccff><b>" + label + "</b></color>" : label);
                 bool ok = ScreenPoint(view.transform, out var screen);
                 if (logged.Add(id))
@@ -815,8 +821,8 @@ namespace KrosPlus
                     if (Faces.ScreenRect(view, out var fr) && fr.Contains(Input.mousePosition)) hoverLabel = null;
                     continue;
                 }
-                var tagStyle = t != null && t.Curse ? tagCurse : t != null && t.Known ? tagKnown : tagPlain;
-                string shortText = ShortLabel(t);
+                var tagStyle = t != null && t.Curse ? tagCurse : hidden || (t != null && t.Known) ? tagKnown : tagPlain;
+                string shortText = hidden ? Tracker.Name(asset) : ShortLabel(t);
                 int fontWas = tagStyle.fontSize;
                 tagStyle.fontSize = FitFont(tagStyle, shortText, 34f);
                 GUI.Label(new Rect(x - 20f, y, 40f, 40f), shortText, tagStyle);
@@ -850,6 +856,8 @@ namespace KrosPlus
             GUI.Label(new Rect(12f, 60f, w, h), content, boxWrap);
         }
 
+        const int PileShown = 8;
+
         static void AppendTheirPile(StringBuilder sb, FightInfo fight)
         {
             // Their pile: the minions put back into it, which they will draw first or last.
@@ -860,6 +868,15 @@ namespace KrosPlus
             if (oNext.Count > 0) sb.Append("\n<color=#88ccff>Next draw: <b>").Append(Tracker.Names(oNext)).Append("</b></color> (").Append(Tracker.TopCause(oNext[0])).Append(")")
                                    .Append(oTop.Count > oNext.Count ? ", then " + Tracker.Sequence(oTop.Skip(oNext.Count).ToList()) : "");
             if (oBottom.Count > 0) sb.Append("\n<color=#ffcc66>At the bottom:</color> ").Append(string.Join(", then ", oBottom.Select(r => Tracker.Name(r.Card))));
+            // Replays only: the pile as the saved match lists it.
+            var pile = ReplayHidden.Pile();
+            if (pile.Count > 0)
+            {
+                int left = fight.Opponent.deckCardCount - Tracker.OppReturned.Count;
+                sb.Append("\n<color=#ffd76a>").Append(pile.Count >= left ? "Next draws:" : "In draw order, " + pile.Count + " of " + left + " known:").Append("</color> ")
+                  .Append(string.Join(", ", pile.Take(PileShown).Select(Tracker.Name)));
+                if (pile.Count > PileShown) sb.Append(" <color=#aaaaaa>+").Append(pile.Count - PileShown).Append(" more</color>");
+            }
             sb.Append('\n');
         }
 
@@ -1082,6 +1099,8 @@ namespace KrosPlus
         {
             if (t != null && t.Gone) return null;   // being played: the game shows it itself
             if (t != null && t.Known && t.Asset != null) return t.Asset;
+            var named = ReplayHidden.Card(view.CardInstanceId.Value);   // replays only
+            if (named != null) return named;
             // The game also gives a card its identity just before the opponent plays it; that
             // reveal is the game's to show, so only cards that stay in the hand get a face.
             if (OmgMain.FightInfo != null && !OmgMain.FightInfo.IsMyTurn) return null;

@@ -73,6 +73,8 @@ namespace KrosPlus
                 if (messages.Count == 0 || !(messages[0].Message is GameStartedEvent)) { Error = "This match cannot be replayed."; return false; }
                 LastTurn = messages.Max(m => m.Turn);
                 Deck = SavedDeck(matchId);
+                try { ReplayHidden.Load(matchId, messages); }
+                catch (Exception e) { ReplayHidden.Clear(); Debug.LogWarning("[KrosPlus] replay hidden cards: " + e.Message); }
 
                 var go = new GameObject("KrosPlus replay connection");
                 UnityEngine.Object.DontDestroyOnLoad(go);
@@ -194,6 +196,7 @@ namespace KrosPlus
             if (real != null && !ReferenceEquals(OmgMain.Connection, real)) OmgMain.Connection = real;
             Time.timeScale = 1f;
             Paused = false;
+            ReplayHidden.Clear();
             if (conn != null)
             {
                 conn.Stop();

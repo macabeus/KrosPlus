@@ -40,6 +40,8 @@ namespace KrosPlus
                 Help = "The number of cards in each hand, on a small card stack: yours left of your hand, the opponent's right of theirs." },
             new Feature { Key = "history", Title = "Match history", On = true,
                 Help = "Saves every match on this computer, with a button in the main menu to see and replay them." },
+            new Feature { Key = "replayHidden", Title = "Hidden cards in replays", On = true,
+                Help = "In a replay of a finished match, shows the opponent's hidden cards that the saved match names, in their hand and pile. Never during a match." },
         };
 
         public static bool DeckTracker => Get("deckTracker");
@@ -50,6 +52,7 @@ namespace KrosPlus
         public static bool OpponentRecord => Get("opponentRecord");
         public static bool HandCounter => Get("handCounter");
         public static bool MatchHistory => Get("history");
+        public static bool ReplayHidden => Get("replayHidden");
 
         static bool Get(string key) { var f = All.Find(x => x.Key == key); return f == null || f.On; }
 
