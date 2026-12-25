@@ -2,9 +2,10 @@
 // every player's career wins and losses when a match starts (the game shows them only when that
 // player sends the "%1 wins / %2 losses" quick chat). KrosPlus shows them under the opponent's
 // name on the versus screen, and when you point at their name during the match. Not for the AI,
-// whose numbers mean nothing.
+// whose numbers mean nothing. Earlier matches against them (MetBefore.cs) go below it.
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
 using Assets.Code.Game.Main;
@@ -15,8 +16,20 @@ namespace KrosPlus
 {
     public static class OpponentRecord
     {
+        // The lines the settings ask for, or null when there is nothing to show.
+        public static string Lines(FightInfo fight)
+        {
+            var record = Text(fight);
+            if (record == null) return null;
+            var lines = new List<string>();
+            if (Settings.OpponentRecord) lines.Add(record);
+            var met = Settings.MetBefore ? MetBefore.For(fight) : null;
+            if (met != null) { lines.Add(met.Meetings); lines.Add(met.Last); }
+            return lines.Count == 0 ? null : string.Join("\n", lines);
+        }
+
         // Null when there is nothing to show: no match, or the computer.
-        public static string Text(FightInfo fight)
+        static string Text(FightInfo fight)
         {
             if (fight == null || fight.Opponent == null) return null;
             try { if (fight.OpponentIsIA || fight.OpponentIsHiddenIA) return null; } catch { }
@@ -33,17 +46,17 @@ namespace KrosPlus
         // different files run in no fixed order (it could still be empty here).
         static readonly FieldInfo opponentInfosField = typeof(WaitOpponentVersusUI).GetField("m_opponentInfos", BindingFlags.Instance | BindingFlags.NonPublic);
 
-        // On the versus screen: a line under the opponent's name plate, a copy of the name's text
+        // On the versus screen: lines under the opponent's name plate, a copy of the name's text
         // (the game's font, outline and shadow), so it fades in and out with the plate.
         string versusState;
 
         void UpdateVersus()
         {
-            if (!Settings.OpponentRecord) return;
+            if (!Settings.OpponentRecord && !Settings.MetBefore) return;
             var fight = OmgMain.FightInfo;
             if (fight == null || UICreator.Instance == null) { versusState = null; return; }
             var text = AddVersusLine(fight, out var why);
-            if (why != versusState) { versusState = why; Debug.Log("[KrosPlus] versus: " + why + (text != null ? " (" + text + ")" : "")); }
+            if (why != versusState) { versusState = why; Debug.Log("[KrosPlus] versus: " + why + (text != null ? " (" + text.Replace("\n", " | ") + ")" : "")); }
         }
 
         // Returns the line once added; why says what it waits for.
@@ -60,8 +73,8 @@ namespace KrosPlus
             if (name.text != fight.OpponentNickname) { why = "waiting for the opponent's name"; return null; }
             var plate = name.transform.parent;
             if (plate == null) { why = "no plate"; return null; }
-            var text = OpponentRecord.Text(fight);
-            if (text == null) { why = "no record (AI)"; return null; }
+            var text = OpponentRecord.Lines(fight);
+            if (text == null) { why = "nothing to show (AI, or a first meeting)"; return null; }
             if (plate.Find("KrosPlus record") != null) { why = "added"; return text; }
 
             var line = Instantiate(name.gameObject, plate, false);
@@ -77,7 +90,7 @@ namespace KrosPlus
             t.verticalOverflow = VerticalWrapMode.Overflow;
             var rt = line.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0f, 0f); rt.anchorMax = new Vector2(1f, 0f); rt.pivot = new Vector2(0.5f, 1f);
-            rt.sizeDelta = new Vector2(0f, t.fontSize * 1.4f); rt.anchoredPosition = new Vector2(0f, -6f);
+            rt.sizeDelta = new Vector2(0f, t.fontSize * 1.4f * text.Split('\n').Length); rt.anchoredPosition = new Vector2(0f, -6f);
             why = "added";
             return text;
         }
@@ -111,7 +124,7 @@ namespace KrosPlus
             if (boxRt == null || boxRt.GetComponent<Image>() == null || !RectScreenRect(boxRt, out tr))
                 if (!TextScreenRect(name, out tr)) return;
             if (!tr.Contains(Input.mousePosition)) return;
-            var text = OpponentRecord.Text(fight);
+            var text = OpponentRecord.Lines(fight);
             if (text == null) return;
             var content = new GUIContent(text);
             var sz = box.CalcSize(content);

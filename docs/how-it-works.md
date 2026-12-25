@@ -179,6 +179,7 @@ the files' permissions and the bundle's code signature.
     "opponentPanel": true,
     "aiNote": true,
     "opponentRecord": true,
+    "metBefore": true,
     "handCounter": true,
     "history": true,
     "replayHidden": true

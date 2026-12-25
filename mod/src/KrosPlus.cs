@@ -706,7 +706,7 @@ namespace KrosPlus
             try { if (Settings.AiNote) DrawAiNote(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] ai note: " + e.Message); }
             try { if (Settings.HandCounter) DrawHandSizes(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] hand sizes: " + e.Message); }
             try { if (showDeck) DrawPile(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] pile: " + e.Message); showDeck = false; }
-            try { if (Settings.OpponentRecord) DrawRecordHover(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] record: " + e.Message); }   // on top
+            try { if (Settings.OpponentRecord || Settings.MetBefore) DrawRecordHover(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] record: " + e.Message); }   // on top
         }
 
         void DrawPile(FightInfo fight)

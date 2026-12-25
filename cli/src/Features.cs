@@ -19,6 +19,8 @@ public static class Features
             "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included."),
         new Feature("opponentRecord", "Opponent record",
             "The opponent's win rate and games played, on the versus screen and when you point at their name."),
+        new Feature("metBefore", "Met before",
+            "Your earlier matches against this opponent, from the match history: how many, your wins, and their last god, below their record."),
         new Feature("handCounter", "Hand sizes",
             "The number of cards in each hand, on a small card stack: yours left of your hand, the opponent's right of theirs."),
         new Feature("history", "Match history",

@@ -36,6 +36,8 @@ namespace KrosPlus
                 Help = "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included." },
             new Feature { Key = "opponentRecord", Title = "Opponent record", On = true,
                 Help = "The opponent's win rate and games played, on the versus screen and when you point at their name." },
+            new Feature { Key = "metBefore", Title = "Met before", On = true,
+                Help = "Your earlier matches against this opponent, from the match history: how many, your wins, and their last god, below their record." },
             new Feature { Key = "handCounter", Title = "Hand sizes", On = true,
                 Help = "The number of cards in each hand, on a small card stack: yours left of your hand, the opponent's right of theirs." },
             new Feature { Key = "history", Title = "Match history", On = true,
@@ -50,6 +52,7 @@ namespace KrosPlus
         public static bool OpponentPanel => Get("opponentPanel");
         public static bool AiNote => Get("aiNote");
         public static bool OpponentRecord => Get("opponentRecord");
+        public static bool MetBefore => Get("metBefore");
         public static bool HandCounter => Get("handCounter");
         public static bool MatchHistory => Get("history");
         public static bool ReplayHidden => Get("replayHidden");
