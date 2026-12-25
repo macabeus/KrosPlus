@@ -158,7 +158,7 @@ the files' permissions and the bundle's code signature.
     "deckTracker": true,
     "opponentHand": true,
     "revealedFaces": true,
-    "opponentPile": true,
+    "opponentPanel": true,
     "aiNote": true,
     "handCounter": true,
     "matchHistory": true,

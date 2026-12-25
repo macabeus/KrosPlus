@@ -27,11 +27,11 @@ namespace KrosPlus
             new Feature { Key = "deckTracker", Title = "Deck tracker", On = true,
                 Help = "Click your pile or press F7: the cards left in it, the next-card odds, and minions put back on top or at the bottom." },
             new Feature { Key = "opponentHand", Title = "Opponent hand tags", On = true,
-                Help = "A tag on each card in the opponent's hand: turn drawn, Curses, cards given by public effects, Orb fusions. F8 hides it." },
+                Help = "A tag on each card in the opponent's hand: turn drawn, Curses, cards given by public effects, Orb fusions. F8 hides them." },
             new Feature { Key = "revealedFaces", Title = "Revealed cards", On = true,
                 Help = "Known cards in the opponent's hand drawn face up, with a large copy on hover." },
-            new Feature { Key = "opponentPile", Title = "Opponent pile", On = true,
-                Help = "Their pile size, and the minions they will draw next (Paws Off) or last (crossed the border)." },
+            new Feature { Key = "opponentPanel", Title = "Opponent panel", On = true,
+                Help = "A panel at the top left: the opponent's hand card by card, their pile size, and the minions they will draw next (Paws Off) or last (crossed the border). F8 hides it." },
             new Feature { Key = "aiNote", Title = "AI note", On = true,
                 Help = "\"AI\" beside the opponent's name when it is the computer, hidden AI matches included." },
             new Feature { Key = "handCounter", Title = "Hand counter", On = true,
@@ -45,7 +45,7 @@ namespace KrosPlus
         public static bool DeckTracker => Get("deckTracker");
         public static bool OpponentHand => Get("opponentHand");
         public static bool RevealedFaces => Get("revealedFaces");
-        public static bool OpponentPile => Get("opponentPile");
+        public static bool OpponentPanel => Get("opponentPanel");
         public static bool AiNote => Get("aiNote");
         public static bool HandCounter => Get("handCounter");
         public static bool MatchHistory => Get("matchHistory");

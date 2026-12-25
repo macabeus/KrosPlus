@@ -732,14 +732,16 @@ namespace KrosPlus
         {
             var hv = OmgMain.FrontGameUI.OpponentHandView;
             if (hv == null) return;
-            bool hand = Settings.OpponentHand, pile = Settings.OpponentPile;
-            if (!hand && !pile) return;
+            // Two features: the tags on the cards, and the panel at the top left. The panel lists
+            // the same labels, so they are worked out when either is on.
+            bool tags = Settings.OpponentHand, panel = Settings.OpponentPanel;
+            if (!tags && !panel) return;
             int known = 0, curses = 0;
             var labels = new List<string>();
             string hoverLabel = null;
             foreach (var view in hv.Cards)
             {
-                if (view == null || !hand) continue;
+                if (view == null) continue;
                 int id = view.CardInstanceId.Value;
                 Tracker.OppHand.TryGetValue(id, out var t);
                 string label = t?.Label ?? (Tracker.Approximate ? "before rejoin" : Tracker.Restored ? "while disconnected" : "opening hand");
@@ -759,7 +761,7 @@ namespace KrosPlus
                         + " canvas=" + (c == null ? "none" : c.rootCanvas.renderMode + "/" + (c.rootCanvas.worldCamera ? c.rootCanvas.worldCamera.name : "-")) + " screen=" + (ok ? screen.ToString() : "fail")
                         + " size=" + Screen.width + "x" + Screen.height);
                 }
-                if (!ok || !view.gameObject.activeInHierarchy) continue;
+                if (!tags || !ok || !view.gameObject.activeInHierarchy) continue;
                 float x = screen.x / scale, y = (Screen.height - screen.y) / scale;
                 // The opponent's cards sit at the top edge: put the tag just under each card.
                 x = Mathf.Clamp(x, 26f, W - 26f); y = Mathf.Clamp(y + 28f, 4f, H - 40f);
@@ -790,16 +792,14 @@ namespace KrosPlus
                 GUI.Box(rect, GUIContent.none);
                 GUI.Label(rect, hc, box);
             }
+            if (!panel) return;
             var sb = new StringBuilder();
-            if (hand)
-            {
-                sb.Append("<b>Opponent hand: ").Append(hv.CardCount).Append("</b>  known ").Append(known);
-                if (curses > 0) sb.Append("  ·  <color=#ff88ee><b>").Append(curses).Append(curses > 1 ? " Curses" : " Curse").Append("</b></color>");
-                sb.Append('\n');
-                // Group identical labels: "drawn T3 ×2".
-                foreach (var g in labels.GroupBy(l => l)) sb.Append("• ").Append(g.Key).Append(g.Count() > 1 ? "  ×" + g.Count() : "").Append('\n');
-            }
-            if (pile) AppendTheirPile(sb, fight);
+            sb.Append("<b>Opponent hand: ").Append(hv.CardCount).Append("</b>  known ").Append(known);
+            if (curses > 0) sb.Append("  ·  <color=#ff88ee><b>").Append(curses).Append(curses > 1 ? " Curses" : " Curse").Append("</b></color>");
+            sb.Append('\n');
+            // Group identical labels: "drawn T3 ×2".
+            foreach (var g in labels.GroupBy(l => l)) sb.Append("• ").Append(g.Key).Append(g.Count() > 1 ? "  ×" + g.Count() : "").Append('\n');
+            AppendTheirPile(sb, fight);
             sb.Append("<color=#aaaaaa>F8 hides").Append(Settings.DeckTracker ? " · click your pile or F7 for your deck" : "").Append("</color>");
             var content = new GUIContent(sb.ToString());
             // Long lines ("Brotherhood of the Forgotten (Oropo T5)") wrap.
