@@ -10,10 +10,16 @@ namespace KrosPlus
         // The layout of the tables. Once released, a file is never rebuilt: a change to the tables
         // raises Version and adds the step that brings a file of the previous version up to it, at
         // the end of Upgrades. Then change Sql (for new files) and docs/match-history.md the same way.
-        public const int Version = 1;
+        public const int Version = 2;
 
         // Upgrades[i] takes a file from version i + 1 to i + 2 (SQL, run in one transaction).
-        public static readonly string[] Upgrades = { };
+        public static readonly string[] Upgrades =
+        {
+            // 1 → 2: both players' career wins and losses. The mod fills older matches from their
+            // GameStartedEvent (HistoryDb.FillRecords), as the system SQLite may lack JSON functions.
+            "ALTER TABLE matches ADD COLUMN my_wins INTEGER; ALTER TABLE matches ADD COLUMN my_losses INTEGER; " +
+            "ALTER TABLE matches ADD COLUMN opponent_wins INTEGER; ALTER TABLE matches ADD COLUMN opponent_losses INTEGER;",
+        };
 
         // Keep in step with docs/match-history.md.
         public const string Sql = @"
@@ -43,7 +49,9 @@ CREATE TABLE IF NOT EXISTS matches(
   rejoined INTEGER DEFAULT 0,          -- 1: the recording started or resumed after a reconnection
   replayable INTEGER DEFAULT 0,
   client_version TEXT,
-  krosplus_version TEXT
+  krosplus_version TEXT,
+  my_wins INTEGER, my_losses INTEGER,  -- career wins and losses when the match started
+  opponent_wins INTEGER, opponent_losses INTEGER
 );
 CREATE TABLE IF NOT EXISTS messages(
   match_id INTEGER NOT NULL, seq INTEGER NOT NULL,

@@ -103,6 +103,20 @@ public class HistoryTests : IDisposable
     }
 
     [Fact]
+    public void Prepare_upgrades_a_layout_1_file()
+    {
+        Seed();
+        using var db = new KrosPlus.Sqlite(Db);
+        // A file of the first release: matches without the wins and losses columns.
+        foreach (var c in new[] { "my_wins", "my_losses", "opponent_wins", "opponent_losses" })
+            db.Exec($"ALTER TABLE matches DROP COLUMN {c}");
+        db.Run("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '1')");
+        KrosPlus.HistorySchema.Prepare(db);
+        Assert.Equal("2", db.Scalar("SELECT value FROM meta WHERE key = 'schema_version'"));
+        Assert.Equal(2L, db.Scalar("SELECT COUNT(*) FROM matches WHERE opponent_wins IS NULL AND my_losses IS NULL"));
+    }
+
+    [Fact]
     public void Prepare_leaves_a_file_from_a_newer_krosplus_alone()
     {
         Seed();

@@ -86,6 +86,7 @@ namespace KrosPlus
             catch (Exception e) { failed = true; Debug.LogWarning("[KrosPlus] history disabled: " + e.Message); return; }
             using (db)
             {
+                try { FillRecords(db); } catch (Exception e) { Debug.LogWarning("[KrosPlus] history records: " + e.Message); }
                 foreach (var first in queue.GetConsumingEnumerable())
                 {
                     try
@@ -102,6 +103,35 @@ namespace KrosPlus
                     }
                 }
             }
+        }
+
+        // Matches saved before the wins and losses had columns: read from the match's own
+        // GameStartedEvent, once (later starts find nothing left to fill).
+        static void FillRecords(Sqlite db)
+        {
+            var rows = db.Query(@"SELECT m.id, m.my_index, s.data FROM matches m
+                JOIN messages s ON s.match_id = m.id AND s.type LIKE '%.GameStartedEvent'
+                WHERE m.my_wins IS NULL AND m.opponent_wins IS NULL ORDER BY m.id, s.seq");
+            if (rows.Count == 0) return;
+            var done = new HashSet<long>();
+            db.Exec("BEGIN");
+            try
+            {
+                foreach (var r in rows)
+                {
+                    long id = (long)r[0];
+                    if (!done.Add(id) || !(r[2] is byte[] data)) continue;
+                    var gs = GameStartedEvent.Parser.ParseFrom(data);
+                    int mine = r[1] == null ? gs.MyIndex : Convert.ToInt32(r[1]);
+                    var me = gs.Players.FirstOrDefault(p => p.Index == mine);
+                    var opp = gs.Players.FirstOrDefault(p => p.Index != mine);
+                    db.Run("UPDATE matches SET my_wins = ?, my_losses = ?, opponent_wins = ?, opponent_losses = ? WHERE id = ?",
+                           me?.Profile?.VictoryCount, me?.Profile?.DefeatCount, opp?.Profile?.VictoryCount, opp?.Profile?.DefeatCount, id);
+                }
+                db.Exec("COMMIT");
+            }
+            catch { try { db.Exec("ROLLBACK"); } catch { } throw; }
+            Debug.Log("[KrosPlus] history: wins and losses filled for " + done.Count + " earlier matches");
         }
 
         static void Do(Sqlite db, Action<Sqlite> a)
@@ -394,6 +424,8 @@ namespace KrosPlus
             }
             string Nick(GameStartedEvent.Types.Player p) { try { var n = p?.Profile?.NickName; return n == null ? null : n.Nickname + "#" + n.Tag; } catch { return null; } }
             int? Level(GameStartedEvent.Types.Player p) { try { return p?.Profile?.Level; } catch { return null; } }
+            int? Wins(GameStartedEvent.Types.Player p) { try { return p?.Profile?.VictoryCount; } catch { return null; } }
+            int? Losses(GameStartedEvent.Types.Player p) { try { return p?.Profile?.DefeatCount; } catch { return null; } }
 
             var started = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             var args = new object[]
@@ -402,14 +434,16 @@ namespace KrosPlus
                 me == null ? null : ((God)me.GodId).ToString(), opp == null ? null : ((God)opp.GodId).ToString(),
                 Nick(opp), oppAi ? 1 : 0, Level(me), Level(opp), deckName, deckJson, deckId,
                 gs.BackgroundName, watched ? 1 : 0, rejoined ? 1 : 0, rejoined ? 0 : 1,
-                Application.version, typeof(Recorder).Assembly.GetName().Version.ToString(3)
+                Application.version, typeof(Recorder).Assembly.GetName().Version.ToString(3),
+                Wins(me), Losses(me), Wins(opp), Losses(opp)
             };
             // The id is chosen here so later rows can refer to it before the insert has run.
             matchId = NextId();
             var id = matchId;
             HistoryDb.Post(db => db.Run(@"INSERT INTO matches(id, started_at, game_type, my_index, my_god, opponent_god, opponent_name,
-                opponent_is_ai, my_level, opponent_level, deck_name, deck_cards, deck_id, board, watched, rejoined, replayable, client_version, krosplus_version)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", new object[] { id }.Concat(args).ToArray()));
+                opponent_is_ai, my_level, opponent_level, deck_name, deck_cards, deck_id, board, watched, rejoined, replayable, client_version, krosplus_version,
+                my_wins, my_losses, opponent_wins, opponent_losses)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", new object[] { id }.Concat(args).ToArray()));
             Debug.Log("[KrosPlus] recording match " + id + (rejoined ? " (rejoined)" : ""));
         }
 

@@ -40,6 +40,7 @@ time; reading at the same time is fine.
 | `opponent_name` | `nickname#tag` |
 | `opponent_is_ai` | 1 against the AI: Training, god unlocks, tutorials, and the ranked or casual matches the server gives a hidden AI |
 | `my_level`, `opponent_level` | Account levels shown at the start |
+| `my_wins`, `my_losses`, `opponent_wins`, `opponent_losses` | Career wins and losses when the match started, as the server sends them to both players (older matches are filled from their `GameStartedEvent`) |
 | `first_player` | `me` or `opponent` |
 | `result` | `win`, `lose`, `draw`, `cancelled`; NULL when the match did not finish (the game closed) |
 | `end_reason` | The server's reason: `DofusDestroyed`, `NoMoreCard`, `PlayerResign`, `PlayerDisconnected` |
