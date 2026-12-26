@@ -277,11 +277,7 @@ namespace KrosPlus
             deckFilters.CloseList();
             CloseSuggestions();
             viewed = d;
-            browser.transform.Find("Panel").gameObject.SetActive(false);
-            deckPanel = Node("Deck", browser.transform);
-            Place(deckPanel, 0, 0, 1320, 880);
-            Frame(deckPanel);
-            deckPanel.AddComponent<Button>().transition = Selectable.Transition.None;
+            deckPanel = DeckPage(browser);
             var p = deckPanel.transform;
 
             Label(p, d.name.ToUpperInvariant(), 40, TextAnchor.MiddleCenter, titleColor, 0, 378, 1200, 60, title: true);

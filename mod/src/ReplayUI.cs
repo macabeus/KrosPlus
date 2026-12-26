@@ -2,7 +2,8 @@
 //
 //  * a round-arrow button in the top bar, beside the game's settings button (a copy of it), shown
 //    in the main menu;
-//  * the match history table, framed like the game's menus, with a Replay button on each match;
+//  * the match history table, framed like the game's menus, with Decks (MatchDecks.cs) and Replay
+//    buttons on each match;
 //  * during a replay, a small bar: turn, pause, speed, the opponent's hidden cards, leave;
 //  * the KrosPlus settings, from an item in the game's own menu (SettingsUI.cs).
 //
@@ -44,6 +45,7 @@ namespace KrosPlus
                 EnsureMenuItem();
                 UpdateVersus();
                 historyFilters.Update();
+                UpdateMatchDecks();
                 UpdateBrowser();
                 var state = MainStateMachine.Instance != null ? MainStateMachine.Instance.CurrentState : null;
                 bool inMenu = state is MainMenuState && !Replayer.Active && Settings.MatchHistory;
@@ -51,7 +53,7 @@ namespace KrosPlus
 
                 if (inMenu && topButton == null) MakeTopButton();
                 if (topButton != null && topButton.activeSelf != inMenu) topButton.SetActive(inMenu);
-                if (!inMenu && table != null && table.activeSelf) table.SetActive(false);
+                if (!inMenu && table != null && table.activeSelf) CloseTable();
 
                 bool showBar = Replayer.Active && OmgMain.FrontGameUI != null;
                 if (showBar && bar == null) MakeBar();
@@ -233,6 +235,7 @@ namespace KrosPlus
         {
             EnsureCanvas();
             if (table == null) MakeTable();
+            CloseMatchDecks();
             CloseConfirm();
             historyFilters.UI = this;
             historyFilters.Changed = () => Fill(fromTop: true);
@@ -244,10 +247,10 @@ namespace KrosPlus
 
         void MakeTable()
         {
-            var panel = Window("History", 1320, 880, () => table.SetActive(false), out table);
+            var panel = Window("History", 1320, 880, CloseTable, out table);
 
             Label(panel.transform, "MATCH HISTORY", 52, TextAnchor.MiddleCenter, titleColor, 0, 375, 900, 70, title: true);
-            Btn(panel.transform, "CLOSE", 0, -385, 200, 58, () => table.SetActive(false), 26, pink: true);
+            Btn(panel.transform, "CLOSE", 0, -385, 200, 58, CloseTable, 26, pink: true);
 
             var cols = Columns();
             var header = Node("Header", panel.transform);
@@ -267,8 +270,8 @@ namespace KrosPlus
             var list = new List<Col>();
             float x = -620f;
             void Add(string t, float w, TextAnchor a = TextAnchor.MiddleLeft) { list.Add(new Col { Title = t, X = x + w / 2f, W = w, Align = a }); x += w; }
-            Add("DATE", 180); Add("MODE", 150); Add("YOU", 150); Add("OPPONENT", 250); Add("RESULT", 140, TextAnchor.MiddleCenter);
-            Add("TURNS", 90, TextAnchor.MiddleCenter); Add("LENGTH", 90, TextAnchor.MiddleCenter); Add("", 190, TextAnchor.MiddleCenter);
+            Add("DATE", 160); Add("MODE", 150); Add("YOU", 115); Add("OPPONENT", 240); Add("RESULT", 140, TextAnchor.MiddleCenter);
+            Add("TURNS", 75, TextAnchor.MiddleCenter); Add("LENGTH", 80, TextAnchor.MiddleCenter); Add("", 280, TextAnchor.MiddleCenter);
             return list;
         }
 
@@ -326,9 +329,11 @@ namespace KrosPlus
                 };
                 for (int c = 0; c < cells.Length; c++)
                     Label(row.transform, cells[c], c == 4 ? 26 : 21, cols[c].Align, c == 4 ? ResultColor(result) : white, cols[c].X, 0, cols[c].W - 10, rowH, title: c == 4);
-                if (replayable) Btn(row.transform, "REPLAY", cols[7].X - 30f, 0, 124, 46, () => Watch(id), 19);
+                var entry = rows[i];
+                Btn(row.transform, "DECKS", cols[7].X - 82f, 0, 100, 46, () => OpenMatchDecks(entry, theirs: true), 19);
+                if (replayable) Btn(row.transform, "REPLAY", cols[7].X + 28f, 0, 108, 46, () => Watch(id), 19);
                 string what = cells[0] + " · " + cells[1] + " · " + cells[2] + " vs " + ((r[4] as string) ?? "?");
-                IconBtn(row.transform, Icons.Bin(), cols[7].X + 66f, 0, 50, 46, () => ConfirmDelete(id, what));
+                IconBtn(row.transform, Icons.Bin(), cols[7].X + 112f, 0, 48, 46, () => ConfirmDelete(id, what));
             }
         }
 
@@ -426,7 +431,7 @@ namespace KrosPlus
 
         void Watch(long id)
         {
-            if (Replayer.Start(id)) table.SetActive(false);
+            if (Replayer.Start(id)) CloseTable();
             else message.text = Replayer.Error ?? "The replay could not start.";
         }
 

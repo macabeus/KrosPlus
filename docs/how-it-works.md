@@ -191,6 +191,15 @@ the files' permissions and the bundle's code signature.
 The mod reads it again whenever it changes (checked every two seconds); the settings window in the game writes it. A
 missing key means on.
 
+## The decks of a saved match
+
+*Decks* in the match history (`mod/src/MatchDecks.cs`) shows the player's deck as saved with the match
+(`matches.deck_cards`), and the opponent's from the view `match_cards` ([Match history](match-history.md)), worked out from the saved
+`CardMoved` events, since the game never sends it. A card keeps its instance number all match: one whose first move is out of a pile or a hand was in
+that deck, and one made during the match first comes from nowhere or from the board. The same rule applied to
+the player's own side gave no card outside the saved deck in 148 matches. A ranked match shows about 17 of the
+opponent's 45 cards.
+
 ## The deck browser
 
 *Find decks* reads krosmaga.tools the way its own pages do (`mod/src/DeckSite.cs`): one request for the

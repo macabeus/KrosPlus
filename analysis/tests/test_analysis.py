@@ -143,6 +143,17 @@ class AnalysisTest(unittest.TestCase):
         # A change to the tables (HistorySchema.Version) must come with the scripts' change.
         self.assertEqual(history.SCHEMA, schema_version())
 
+    def test_match_cards(self):
+        cards = {c["card_name"]: c for c in history.match_cards(1000) if c["side"] == "me"}
+        self.assertEqual({n: c["deck_copies"] for n, c in cards.items()}, {"Test Minion": 3, "Test Spell": 2})
+
+    def test_documented_queries_run(self):
+        doc = (ANALYSIS.parent / "docs" / "match-history.md").read_text()
+        blocks = re.findall(r"```sql\n(.*?)```", doc, re.S)
+        self.assertGreater(len(blocks), 2)
+        for sql in ";".join(b.strip().rstrip(";") for b in blocks).split(";"):
+            history.connect().execute(sql).fetchall()
+
     def test_insights_and_raw_events_run(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             insights.main(["--db", str(self.db)])

@@ -10,7 +10,7 @@ namespace KrosPlus
         // The layout of the tables. Once released, a file is never rebuilt: a change to the tables
         // raises Version and adds the step that brings a file of the previous version up to it, at
         // the end of Upgrades. Then change Sql (for new files) and docs/match-history.md the same way.
-        public const int Version = 2;
+        public const int Version = 3;
 
         // Upgrades[i] takes a file from version i + 1 to i + 2 (SQL, run in one transaction).
         public static readonly string[] Upgrades =
@@ -19,6 +19,11 @@ namespace KrosPlus
             // GameStartedEvent (HistoryDb.FillRecords), as the system SQLite may lack JSON functions.
             "ALTER TABLE matches ADD COLUMN my_wins INTEGER; ALTER TABLE matches ADD COLUMN my_losses INTEGER; " +
             "ALTER TABLE matches ADD COLUMN opponent_wins INTEGER; ALTER TABLE matches ADD COLUMN opponent_losses INTEGER;",
+            // 2 → 3: the card copy an event is about, out of its JSON. The match_cards view, made by
+            // Sql, needs it.
+            "ALTER TABLE events ADD COLUMN instance INTEGER; " +
+            "UPDATE events SET instance = NULLIF(CAST(substr(data, instr(data, '\"Card\":') + 7) AS INTEGER), 0) WHERE instr(data, '\"Card\":') > 0; " +
+            "UPDATE events SET instance = NULLIF(CAST(substr(data, instr(data, '\"CardInstanceId\":') + 17) AS INTEGER), 0) WHERE instance IS NULL AND instr(data, '\"CardInstanceId\":') > 0;",
         };
 
         // Keep in step with docs/match-history.md.
@@ -68,6 +73,7 @@ CREATE TABLE IF NOT EXISTS events(
   type TEXT NOT NULL,                  -- CardMoved, CardPlayed, Damage, FightObjectMoved...
   actor TEXT,                          -- me / opponent: the concerned fighter, when the event has one
   card_id INTEGER, card_name TEXT,
+  instance INTEGER,                    -- the copy of the card: the same number all match
   from_loc TEXT, to_loc TEXT,          -- CardMoved only, seen from the recorded player: OwnHand, OpponentPile, Playground...
   parent_type TEXT,
   data TEXT,                           -- JSON of every field of the event
@@ -89,13 +95,39 @@ CREATE TABLE IF NOT EXISTS account(
   json TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_card ON events(card_id);
 CREATE INDEX IF NOT EXISTS matches_started ON matches(started_at);
+DROP VIEW IF EXISTS match_cards;
+CREATE VIEW match_cards AS       -- one row per card, player and match: start here for questions about cards
+-- match_id; side: me / opponent, whose card; data_id, card_name: as in cards
+-- deck_copies: copies in the deck; NULL for the opponent (never sent) and for cards made during the match
+-- seen: copies of that player's deck the match showed; 0 for a card made during the match
+-- played: times that player played it; first_played_turn: NULL when never played
+WITH RECURSIVE
+  -- matches.deck_cards taken apart without SQLite's JSON functions, which the system's may lack
+  deck(match_id, rest) AS (
+    SELECT id, substr(deck_cards, instr(deck_cards, '{""id"":') + 6) FROM matches WHERE instr(deck_cards, '{""id"":') > 0
+    UNION ALL SELECT match_id, substr(rest, instr(rest, '{""id"":') + 6) FROM deck WHERE instr(rest, '{""id"":') > 0),
+  -- a card copy whose first move is out of a pile or a hand was in that deck; one made during
+  -- the match first comes from nowhere or from the board
+  first_move AS (SELECT match_id, instance, from_loc, MIN(seq) FROM events WHERE type = 'CardMoved' GROUP BY match_id, instance),
+  first_shown AS (SELECT match_id, instance, card_id, MIN(seq) FROM events WHERE type = 'CardMoved' AND card_id IS NOT NULL GROUP BY match_id, instance),
+  parts(match_id, side, card_id, deck_copies, seen, played, turn) AS (
+    SELECT match_id, 'me', CAST(rest AS INTEGER), CAST(substr(rest, instr(rest, '""count"":') + 8) AS INTEGER), 0, 0, NULL FROM deck
+    UNION ALL
+    SELECT m.match_id, CASE WHEN m.from_loc LIKE 'Own%' THEN 'me' ELSE 'opponent' END, s.card_id, NULL, 1, 0, NULL
+    FROM first_move m JOIN first_shown s ON s.match_id = m.match_id AND s.instance = m.instance
+    WHERE m.from_loc IN ('OwnPile', 'OwnHand', 'OpponentPile', 'OpponentHand')
+    UNION ALL
+    SELECT match_id, actor, card_id, NULL, 0, 1, turn FROM events WHERE type = 'CardPlayed' AND card_id IS NOT NULL AND actor IS NOT NULL)
+SELECT p.match_id, p.side, c.data_id, c.name AS card_name, SUM(p.deck_copies) AS deck_copies, SUM(p.seen) AS seen, SUM(p.played) AS played, MIN(p.turn) AS first_played_turn
+FROM parts p JOIN cards c ON c.id = p.card_id GROUP BY p.match_id, p.side, c.data_id;
 ";
 
         public const string About =
             "KrosPlus match history. One row in matches per match; messages holds the server messages " +
             "(and the player's mulligan choice, dir = client) " +
             "as protobuf (replayed by KrosPlus) and as JSON (json); events holds every game event the client executed, " +
-            "decoded (data is JSON), with turn and side. cards holds every card of the game; gods maps god ids. account keeps " +
+            "decoded (data is JSON), with turn and side. match_cards (a view) sums up the cards of each match: per player, the copies " +
+            "seen of the deck, times played and first turn played; join it to matches on match_id for questions about cards. cards holds every card of the game; gods maps god ids. account keeps " +
             "the last login's account, collection and god statistics messages as JSON. " +
             "See docs/match-history.md in the KrosPlus repository.";
 

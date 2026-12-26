@@ -135,8 +135,9 @@ namespace KrosPlus
             if (settings != null && settings.activeSelf) CloseSettings();
             else if (confirm != null) CloseConfirm();
             else if (browser != null && browser.activeSelf) EscapeBrowser();
+            else if (matchPage != null) CloseMatchDecks();
             else if (historyFilters.Escape()) { }
-            else if (table != null) table.SetActive(false);
+            else if (table != null) CloseTable();
             return true;
         }
 

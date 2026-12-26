@@ -25,7 +25,50 @@ sqlite3 ~/Library/Application\ Support/KrosPlus/matches.db   # any SQLite tool w
 `krosplus query` opens the file read-only. The game writes to it while it runs, a few rows at a
 time; reading at the same time is fine.
 
+## For a coding agent
+
+Give your agent this page, or tell it to start from the file itself: `SELECT value FROM meta WHERE key =
+'about'` describes the tables, and `SELECT sql FROM sqlite_master` shows them with a comment on most columns.
+
+- Questions about **cards** ("which cards do the opponents play most when I lose?"): `match_cards`, joined to
+  `matches` on `match_id`. It already tells deck cards from cards made during the match.
+- Questions about **matches** (win rate, gods, rank, length): `matches`.
+- What happened **turn by turn**: `events`. Anything else: `messages`.
+- Keep to `result IN ('win', 'lose')` for win rates, and leave out `watched = 1` and, for your ladder results,
+  `opponent_is_ai = 1`.
+- Group cards by `data_id`, not by name: the versions of an Infinite card have the same name.
+- The opponent's cards are only the ones the match showed (about 17 of 45 in a ranked match), so "not seen"
+  does not mean "not in the deck", and long matches show more.
+
 ## Tables
+
+### `match_cards`: the cards of each match
+
+A view: worked out from `matches` and `events` when you read it. One row per card, player and match.
+
+| Column | |
+|---|---|
+| `match_id` | The match |
+| `side` | Whose card: `me` or `opponent` |
+| `data_id`, `card_name` | The card, as in `cards` (its printings count together) |
+| `deck_copies` | Copies in the deck. NULL for the opponent, whose deck the game never sends, for a card made during the match, and when the deck was not saved |
+| `seen` | Copies of that player's deck that the match showed (for you, the ones that left your pile or hand). 0 for a card made during the match (Curses, Black Bow Meows...) |
+| `played` | Times that player played it |
+| `first_played_turn` | NULL when it was not played |
+
+```sql
+-- The cards the opponents played in most of the matches you lost, and your win rate against each
+SELECT mc.card_name, SUM(m.result = 'lose') AS lost, COUNT(*) AS matches, ROUND(AVG(m.result = 'win') * 100) AS win_pct
+FROM match_cards mc JOIN matches m ON m.id = mc.match_id
+WHERE mc.side = 'opponent' AND mc.seen > 0 AND mc.played > 0 AND m.result IN ('win', 'lose') AND m.opponent_is_ai = 0
+GROUP BY mc.data_id ORDER BY lost DESC LIMIT 20;
+
+-- The cards seen of one opponent's deck, over all your matches against them
+SELECT mc.card_name, MAX(mc.seen) AS copies, COUNT(*) AS matches, MAX(m.started_at) AS last_seen
+FROM match_cards mc JOIN matches m ON m.id = mc.match_id
+WHERE mc.side = 'opponent' AND mc.seen > 0 AND m.opponent_name = 'nickname#tag'
+GROUP BY mc.data_id ORDER BY matches DESC;
+```
 
 ### `matches`: one row per match
 
@@ -68,6 +111,7 @@ cards moving, cards played, damage, minions moving, action points, turn starts..
 | `type` | The event, without the `Event` suffix: `CardMoved`, `CardPlayed`, `CardToBePlayed`, `Damage`, `FightObjectMoved`, `NewSummon`, `TurnStarted`, `ActionPointsUsed`, `DofusRevealed`... |
 | `actor` | `me` or `opponent`: the player the event concerns, when it has one |
 | `card_id`, `card_name` | The card the event is about, when it names one |
+| `instance` | Which copy of the card: the same number all match, so it follows one copy from the pile to the board |
 | `from_loc`, `to_loc` | `CardMoved` only, from your side: `OwnPile`, `OwnHand`, `OwnGraveyard`, `OpponentPile`, `OpponentHand`, `OpponentGraveyard`, `Playground`, `Nowhere`... |
 | `parent_type` | The event this one happened inside, if any (a `CardMoved` inside a `CardFusion`...) |
 | `data` | JSON with every field of the event; card ids also come with their names (`TradingCardName`...) |
@@ -131,7 +175,7 @@ for the Sacrier).
 
 ### `meta`
 
-`schema_version` (now 1) and a short description of the file. A newer KrosPlus upgrades an older
+`schema_version` (now 3) and a short description of the file. A newer KrosPlus upgrades an older
 file in place when the game starts, keeping every match. A KrosPlus older than the file leaves it
 untouched and saves nothing (the log says to update KrosPlus); the analysis scripts warn about a
 layout newer than they know.
@@ -148,20 +192,18 @@ SELECT first_player, ROUND(AVG(result = 'win') * 100) AS win_pct, COUNT(*)
 FROM matches WHERE result IN ('win', 'lose') GROUP BY first_player;
 
 -- The cards you played, and the win rate of the matches you played them in
-SELECT e.card_name, COUNT(DISTINCT e.match_id) AS matches,
-       ROUND(AVG(m.result = 'win') * 100) AS win_pct
-FROM events e JOIN matches m ON m.id = e.match_id
-WHERE e.type = 'CardPlayed' AND e.actor = 'me' AND m.result IN ('win', 'lose')
-GROUP BY e.card_name ORDER BY matches DESC;
+SELECT mc.card_name, COUNT(*) AS matches, ROUND(AVG(m.result = 'win') * 100) AS win_pct
+FROM match_cards mc JOIN matches m ON m.id = mc.match_id
+WHERE mc.side = 'me' AND mc.played > 0 AND m.result IN ('win', 'lose')
+GROUP BY mc.data_id ORDER BY matches DESC;
 
 -- What the opponent played, turn by turn, in your last match
 SELECT turn, card_name FROM events
 WHERE match_id = (SELECT MAX(id) FROM matches) AND type = 'CardPlayed' AND actor = 'opponent'
 ORDER BY seq;
-
--- Your opening hand (after the mulligan) in each match
-SELECT match_id, GROUP_CONCAT(card_name, ', ') FROM events
-WHERE type = 'CardMoved' AND to_loc = 'OwnHand' AND turn <= 1 GROUP BY match_id;
 ```
+
+The opening hand is not in `events`: `MulliganStartEvent` (the cards offered) and `MulliganDoneEvent`
+(the ones removed and received) in `messages` give it.
 
 Use `PRAGMA table_info(events)` and `SELECT DISTINCT type FROM events` to explore what is there.

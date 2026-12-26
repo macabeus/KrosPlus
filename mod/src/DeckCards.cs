@@ -1,6 +1,8 @@
 // The cards on a deck's page: the rows of the game's own deck editor (DeckCard, from the bundle of
 // the collection screen), and the game's own card beside the row under the mouse.
 
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,19 +20,38 @@ namespace KrosPlus
 
         void CardRows(SiteDeck d, Transform page, float scrolledTo)
         {
-            cardRows = ScrollList(page, -2f);
-            cardRows.parent.GetComponent<Image>().color = Color.clear;   // still catches the wheel
-            var cards = d.cards.Select(c => new { c.count, Asset = DeckSite.Asset(c.id), Mine = DeckSite.Mine(c).Count }).Where(c => c.Asset != null)
-                .OrderBy(c => c.Asset.CardData.CostAP).ThenBy(c => Tracker.Name(c.Asset)).ThenBy(c => Stars(c.Asset)).ToList();
-            cardRows.sizeDelta = new Vector2(0, (cards.Count + 2) / 3 * CardLine);
+            cardRows = CardGrid(page, d.cards.Select(c => (DeckSite.Asset(c.id), c.count)), (rows, card, count, x, y) => CardRow(d, rows, card, count, x, y));
             cardRows.anchoredPosition = new Vector2(0, scrolledTo);
-            for (int i = 0; i < cards.Count; i++)
-                CardRow(d, cards[i].Asset, cards[i].count, cards[i].Mine, (i % 3 - 1) * CardColumn, -(i / 3 + 0.5f) * CardLine);
         }
 
-        void CardRow(SiteDeck d, TradingCardAsset card, int count, int mine, float x, float y)
+        // The cards of a deck, cheapest first, in three columns of rows.
+        static RectTransform CardGrid(Transform page, IEnumerable<(TradingCardAsset card, int count)> deck, Action<RectTransform, TradingCardAsset, int, float, float> row)
         {
-            var row = GameRow(cardRows, card, count, x, y, CardRowScale, out float right);
+            var rows = ScrollList(page, -2f);
+            rows.parent.GetComponent<Image>().color = Color.clear;   // still catches the wheel
+            var cards = deck.Where(c => c.card != null)
+                .OrderBy(c => c.card.CardData.CostAP).ThenBy(c => Tracker.Name(c.card)).ThenBy(c => Stars(c.card)).ToList();
+            rows.sizeDelta = new Vector2(0, (cards.Count + 2) / 3 * CardLine);
+            for (int i = 0; i < cards.Count; i++)
+                row(rows, cards[i].card, cards[i].count, (i % 3 - 1) * CardColumn, -(i / 3 + 0.5f) * CardLine);
+            return rows;
+        }
+
+        // The page of a deck, in place of a window's list.
+        GameObject DeckPage(GameObject window)
+        {
+            window.transform.Find("Panel").gameObject.SetActive(false);
+            var page = Node("Deck", window.transform);
+            Place(page, 0, 0, 1320, 880);
+            Frame(page);
+            page.AddComponent<Button>().transition = Selectable.Transition.None;
+            return page;
+        }
+
+        void CardRow(SiteDeck d, RectTransform rows, TradingCardAsset card, int count, float x, float y)
+        {
+            int mine = DeckSite.Mine(new SiteCard { id = card.CardData.Id.Value, count = count }).Count;
+            var row = GameRow(rows, card, count, x, y, CardRowScale, out float right);
             var rt = (RectTransform)row.transform;
             var name = NameOf(row);
             if (mine < count)
@@ -47,7 +68,7 @@ namespace KrosPlus
                 if (never != null) side = Label(rt, never, 18, TextAnchor.MiddleRight, Bright, at, 0, w, CardRowH).gameObject;
                 else if (!buying)
                 {
-                    var b = Btn(rt, "CREATE " + Price(card), at, 0, w, 42, () => AskToBuy(d, new System.Collections.Generic.List<TradingCardAsset> { card }), 18).GetComponentInParent<Button>();
+                    var b = Btn(rt, "CREATE " + Price(card), at, 0, w, 42, () => AskToBuy(d, new List<TradingCardAsset> { card }), 18).GetComponentInParent<Button>();
                     b.interactable = OmgMain.PlayerProfile.Fragments >= Price(card);
                     side = b.gameObject;
                 }

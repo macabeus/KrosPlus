@@ -11,6 +11,8 @@ Tables: see ../docs/match-history.md. What this module gives:
                          (GamesPlayingPublicProtocol; the match itself is in the Games* ones);
                          msg the message as protocol JSON (camelCase field names, enum names,
                          unset fields left out)
+    match_cards(match_id)  the cards of a match, per player: {side, data_id, card_name,
+                         deck_copies, seen, played, first_played_turn}
     account()            {type: message JSON} of the last login: PlayerAccountLoadedEvent,
                          ListCollectionCardsEvent, PlayerGodStatisticsLoadedEvent
     cards()              every card of the game: {id, data_id, name, text, kind, cost, attack,
@@ -53,7 +55,7 @@ _db = None
 
 
 # The layout of the tables these scripts read (HistorySchema.Version in the mod).
-SCHEMA = 2   # 2: matches gained my_wins, my_losses, opponent_wins, opponent_losses
+SCHEMA = 3   # 2: matches gained my_wins, my_losses, opponent_wins, opponent_losses; 3: events.instance and the view match_cards
 
 
 def connect():
@@ -90,6 +92,10 @@ def messages(match_id):
         out.append({"seq": r["seq"], "t_ms": r["t_ms"], "turn": r["turn"], "dir": r["dir"], "type": parts[-1],
                     "protocol": parts[-2] if len(parts) > 1 else "", "msg": json.loads(r["json"]) or {}})
     return out
+
+
+def match_cards(match_id):
+    return [dict(r) for r in connect().execute("SELECT * FROM match_cards WHERE match_id = ?", (match_id,))]
 
 
 def account():

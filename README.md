@@ -11,7 +11,7 @@ Each feature can be turned on or off, except **Find decks**, which is only a but
 | **Opponent's hand** | A tag on each card in the opponent's hand: the turn it was drawn, and what it is when that is public (a Curse from a prism, a Jiji Hair from Jiji, an Orb from a NECRO minion, a card that came back from the board, Felinor's and Remus' dice, Orb fusions), or what kind of card it is (a Bow Meow fetched by Mumbow Meow Jumble, a Minion by Hunter, one of your cards taken by Goud Drawr). Known cards are drawn face up, with a large copy when you hover one. **F8** hides both. |
 | **Opponent panel** | A panel at the top left: the opponent's hand card by card (the same labels as the tags), their pile size, and the minions they will draw next or last. **F8** hides it. |
 | **Opponent info** | On the versus screen and when you point at their name: the opponent's win rate and games played ("54% · 812 games"), and your earlier matches against them ("Met 3 times · you won 2", "Last: Iop, 5 days ago"). "AI" beside the name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
-| **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. A replay shows the cards in the opponent's hand that they play or reveal later; **HIDE CARDS** in the replay bar turns that off. |
+| **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Decks** shows your deck and the cards seen of the opponent's; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. A replay shows the cards in the opponent's hand that they play or reveal later; **HIDE CARDS** in the replay bar turns that off. |
 | **Find decks** | Import a deck from [krosmaga.tools](https://krosmaga.tools/home), the community's deck site, without leaving the game. **FIND DECKS**, beside *Duplicate* on the deck screens, lists its decks: filter by god, tag or the cards a deck contains, search by name or author, and order by date, likes or how many of its cards you own. **VIEW** shows the cards and which ones you are missing; **CREATE** makes those with your Dofus Fragments, at the game's prices, after asking you; **OPEN IN EDITOR** opens the deck in the game's own editor with the cards you own, for you to save. |
 
 KrosPlus contacts krosmaga.tools only once you open *Find decks*, and sends it nothing about you or your
@@ -101,7 +101,8 @@ last launch had no sound.
 In the main menu, the round-arrow button beside the settings button opens your match history:
 date, mode, gods, opponent, result, turns and length of each match. Filter them by your god, the opponent's god, the result, the
 mode or the opponent's name; the line below the table counts the matches found and your win rate in them. The bin beside a match deletes
-it from your computer, after you confirm (there is no undo). **Replay** plays the match
+it from your computer, after you confirm (there is no undo). **Decks** shows the deck you played and, of the
+opponent's, the cards the match showed: the game never sends their whole deck. **Replay** plays the match
 again from your side, through the game's own spectator view: every card, move and attack as it
 happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A bar at the top pauses it (or press Space), changes the speed, hides or shows the opponent's known cards, or leaves; the game
 menu's *Stop watching* leaves too. The overlay works in a replay as in the match: the opponent's
@@ -121,6 +122,7 @@ describes its tables, with example questions; from a terminal:
 ```sh
 krosplus history                                    # your last matches
 krosplus query "SELECT opponent_god, result, COUNT(*) FROM matches GROUP BY 1, 2"
+krosplus query "SELECT value FROM meta WHERE key = 'about'"   # what the tables hold, for you or a coding agent
 ```
 
 To review your play, [analysis/](analysis/README.md) has Python scripts (standard library only)

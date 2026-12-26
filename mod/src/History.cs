@@ -590,11 +590,11 @@ namespace KrosPlus
             string type = evt.GetType().Name;
             if (type.EndsWith("Event", StringComparison.Ordinal) && type.Length > 5) type = type.Substring(0, type.Length - 5);
             string parentType = parent?.GetType().Name;
-            object cardId = card == 0 ? null : (object)card;
+            object cardId = card == 0 ? null : (object)card, copy = instance == 0 ? null : (object)instance;
             string cardName = card == 0 ? null : Tracker.Name(Tracker.Card(card));
             var id = matchId; int seq = evtSeq++; long t = clock.ElapsedMilliseconds; int tn = turn; var data = sb.ToString();
-            HistoryDb.Post(db => db.Run(@"INSERT OR REPLACE INTO events(match_id, seq, t_ms, turn, side, type, actor, card_id, card_name, from_loc, to_loc, parent_type, data)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", id, seq, t, tn, side, type, actor, cardId, cardName, from, to, parentType, data));
+            HistoryDb.Post(db => db.Run(@"INSERT OR REPLACE INTO events(match_id, seq, t_ms, turn, side, type, actor, card_id, card_name, instance, from_loc, to_loc, parent_type, data)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", id, seq, t, tn, side, type, actor, cardId, cardName, copy, from, to, parentType, data));
         }
 
         static readonly Dictionary<Type, PropertyInfo[]> props = new Dictionary<Type, PropertyInfo[]>();

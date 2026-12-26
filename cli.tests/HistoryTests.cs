@@ -107,13 +107,41 @@ public class HistoryTests : IDisposable
     {
         Seed();
         using var db = new KrosPlus.Sqlite(Db);
-        // A file of the first release: matches without the wins and losses columns.
+        // A file of the first release: without the match_cards view, the card copies of events, and the
+        // wins and losses columns.
+        db.Exec("DROP VIEW match_cards; ALTER TABLE events DROP COLUMN instance");
+        db.Run("UPDATE events SET data = ?", "{\"Card\":27,\"TradingCard\":414}");
+        db.Run("INSERT INTO events(match_id, seq, t_ms, type, data) VALUES (2, 1, 20, 'NewSummon', ?), (2, 2, 30, 'TurnEnded', '{}')", "{\"CardInstanceId\":31}");
         foreach (var c in new[] { "my_wins", "my_losses", "opponent_wins", "opponent_losses" })
             db.Exec($"ALTER TABLE matches DROP COLUMN {c}");
         db.Run("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '1')");
         KrosPlus.HistorySchema.Prepare(db);
-        Assert.Equal("2", db.Scalar("SELECT value FROM meta WHERE key = 'schema_version'"));
+        Assert.Equal(KrosPlus.HistorySchema.Version.ToString(), db.Scalar("SELECT value FROM meta WHERE key = 'schema_version'"));
+        Assert.Equal(new object?[] { 27L, 31L, null }, db.Query("SELECT instance FROM events ORDER BY seq").Select(r => r[0]).ToArray());
+        Assert.Equal(0L, db.Scalar("SELECT COUNT(*) FROM match_cards WHERE seen > 0"));
         Assert.Equal(2L, db.Scalar("SELECT COUNT(*) FROM matches WHERE opponent_wins IS NULL AND my_losses IS NULL"));
+    }
+
+    [Fact]
+    public void Match_cards_tells_deck_cards_from_made_ones()
+    {
+        Seed();
+        using var db = new KrosPlus.Sqlite(Db);
+        db.Exec("INSERT INTO cards(id, data_id, name) VALUES (1, 100, 'Mine'), (2, 100, 'Mine'), (3, 300, 'Theirs'), (4, 400, 'Curse'), (5, 500, 'Not drawn')");
+        db.Run("UPDATE matches SET deck_cards = ? WHERE id = 1", "[{\"id\":1,\"name\":\"Mine\",\"count\":2},{\"id\":2,\"name\":\"Mine\",\"count\":1},{\"id\":5,\"name\":\"Not drawn\",\"count\":3}]");
+        int seq = 0;
+        void Move(int copy, int? card, string from, string to) =>
+            db.Run("INSERT INTO events(match_id, seq, t_ms, type, instance, card_id, from_loc, to_loc) VALUES (1,?,0,'CardMoved',?,?,?,?)", seq++, copy, card, from, to);
+        void Play(int copy, int card, string who, int turn) =>
+            db.Run("INSERT INTO events(match_id, seq, t_ms, turn, type, actor, instance, card_id) VALUES (1,?,0,?,'CardPlayed',?,?,?)", seq++, turn, who, copy, card);
+        Move(10, 2, "OwnPile", "OwnHand");                                                               // a foil: the same card
+        Move(50, null, "OpponentPile", "OpponentHand"); Move(50, 3, "OpponentHand", "Playground"); Play(50, 3, "opponent", 4);
+        Move(51, null, "OpponentPile", "OpponentHand");                                                  // never shown
+        Move(99, null, "Nowhere", "OpponentHand"); Move(99, 4, "OpponentHand", "Nowhere"); Play(99, 4, "opponent", 6);
+        Move(52, 3, "OpponentPile", "OwnHand"); Play(52, 3, "me", 7);                                    // taken from them
+        var rows = db.Query("SELECT side, card_name, deck_copies, seen, played, first_played_turn FROM match_cards WHERE match_id = 1 ORDER BY side, data_id")
+            .Select(r => string.Join(" ", r.Select(v => v ?? "-"))).ToArray();
+        Assert.Equal(new[] { "me Mine 3 1 0 -", "me Theirs - 0 1 7", "me Not drawn 3 0 0 -", "opponent Theirs - 2 1 4", "opponent Curse - 0 1 6" }, rows);
     }
 
     [Fact]
