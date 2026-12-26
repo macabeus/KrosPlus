@@ -1,8 +1,9 @@
 # KrosPlus
 
 An overlay for [Krosmaga](https://www.krosmaga.com/) that shows, during your matches, what you
-could otherwise only keep track of on paper, and keeps your matches so you can watch them again.
-Each feature can be turned on or off.
+could otherwise only keep track of on paper, keeps your matches so you can watch them again, and
+imports decks from [krosmaga.tools](https://krosmaga.tools/home) into the game.
+Each feature can be turned on or off, except **Find decks**, which is only a button on the deck screens.
 
 | Feature | What it shows |
 |---|---|
@@ -11,14 +12,10 @@ Each feature can be turned on or off.
 | **Opponent panel** | A panel at the top left: the opponent's hand card by card (the same labels as the tags), their pile size, and the minions they will draw next or last. **F8** hides it. |
 | **Opponent info** | On the versus screen and when you point at their name: the opponent's win rate and games played ("54% · 812 games"), and your earlier matches against them ("Met 3 times · you won 2", "Last: Iop, 5 days ago"). "AI" beside the name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
 | **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. A replay shows the cards in the opponent's hand that they play or reveal later; **HIDE CARDS** in the replay bar turns that off. |
+| **Find decks** | Import a deck from [krosmaga.tools](https://krosmaga.tools/home), the community's deck site, without leaving the game. **FIND DECKS**, beside *Duplicate* on the deck screens, lists its decks: filter by god, tag or the cards a deck contains, search by name or author, and order by date, likes or how many of its cards you own. **VIEW** shows the cards and which ones you are missing; **CREATE** makes those with your Dofus Fragments, at the game's prices, after asking you; **OPEN IN EDITOR** opens the deck in the game's own editor with the cards you own, for you to save. |
 
-**Find decks** (always available, beside *Duplicate* on the collection's deck screen and on *Match*) lists the community's
-decks from [krosmaga.tools](https://krosmaga.tools/decks/browse): filter by god, tag or the cards a deck
-contains (up to five, found as you type), search by name or author, and order by date, likes or how many of the cards you own. *View* shows a deck and
-what you are missing; *Open in editor* opens it in the game's own editor with the cards you have.
-Nothing is saved until you save it there. *Create* and *Create missing* make the cards you lack with
-your Dofus Fragments, at the game's prices, after asking you. KrosPlus contacts the site only once you open the list, and
-sends it nothing about you or your account.
+KrosPlus contacts krosmaga.tools only once you open *Find decks*, and sends it nothing about you or your
+account. It is a separate project, not affiliated with KrosPlus.
 
 ![A match with KrosPlus: the opponent's hand at the top left, your pile at the right, and the number of cards in each hand](docs/images/header.jpg)
 

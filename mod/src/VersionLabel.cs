@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace KrosPlus
 {
     // The game's version at the bottom left of the loading and login screens gets the KrosPlus
-    // version too: "1.17.7.310648 · KrosPlus: 0.3.0". The label is the game's Version component,
+    // version too: "1.17.7.310648 · KrosPlus: 0.4.0". The label is the game's Version component,
     // which writes BuildInfo.Version into its Text once when it wakes.
     public partial class Overlay
     {
