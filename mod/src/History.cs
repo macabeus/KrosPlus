@@ -20,6 +20,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using Ankama.OMG.Games.Data.Events;
+using Ankama.OMG.Games.GamesDraftPublicProtocol;
 using Ankama.OMG.Games.GamesPlayingPublicProtocol;
 using Ankama.OMG.Games.GamesPublicProtocol;
 using Ankama.OMG.Network;
@@ -314,6 +315,7 @@ namespace KrosPlus
         {
             try
             {
+                if (m is DraftStateEvent draft) Overlay.OnDraftState(draft);
                 if (m == null || !Settings.MatchHistory || Replayer.Active) return false;
                 if (!seen.Add(m)) return false;
                 if (seen.Count > 20000) { seen.Clear(); seen.Add(m); }
@@ -414,12 +416,12 @@ namespace KrosPlus
             oppAi = gameType == "VersusIa" || gameType == "DebugVsAi" || gameType == "IaVsIa" || gameType.EndsWith("HiddenAi", StringComparison.Ordinal)
                     || gameType.StartsWith("Unlock", StringComparison.Ordinal) || gameType.StartsWith("Tutorial", StringComparison.Ordinal);
 
-            var deck = watched ? null : Overlay.CurrentDeck();
+            var deck = watched || me == null ? null : Overlay.MatchDeck(gs.GameType, me.GodId);
             string deckName = null, deckJson = null, deckId = null;
-            if (deck != null && me != null && (int)deck.God == me.GodId)
+            if (deck != null)
             {
                 deckName = deck.Name;
-                deckId = deck.Id.Value.ToString();
+                deckId = deck.Id;
                 deckJson = DeckJson(deck);
             }
             string Nick(GameStartedEvent.Types.Player p) { try { var n = p?.Profile?.NickName; return n == null ? null : n.Nickname + "#" + n.Tag; } catch { return null; } }
@@ -455,12 +457,11 @@ namespace KrosPlus
             return lastId = id;
         }
 
-        static string DeckJson(Deck deck)
+        static string DeckJson(DeckCards deck)
         {
             var counts = new Dictionary<uint, int>();
-            foreach (var g in deck.CardGuids)
+            foreach (var id in deck.Cards)
             {
-                uint id = (uint)g;
                 counts.TryGetValue(id, out var n);
                 counts[id] = n + 1;
             }

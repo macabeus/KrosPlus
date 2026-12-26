@@ -24,7 +24,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using Ankama.OMG.Games.Common;
 using Ankama.OMG.Games.Data.Events;
+using Ankama.OMG.Games.GamesDraftPublicProtocol;
 using Assets.Code.Game.Events;
 using Assets.Code.Game.Main;
 using com.ankama.omg.data;
@@ -85,12 +87,13 @@ namespace KrosPlus
     public sealed class DeckCards
     {
         public int God = -1;
+        public string Name, Id;    // of a deck from the collection; a drafted deck has no id
         public readonly List<uint> Cards = new List<uint>();
 
         public static DeckCards From(Deck deck)
         {
             if (deck == null) return null;
-            var d = new DeckCards { God = (int)deck.God };
+            var d = new DeckCards { God = (int)deck.God, Name = deck.Name, Id = deck.Id.Value.ToString() };
             foreach (var g in deck.CardGuids) d.Cards.Add((uint)g);
             return d;
         }
@@ -271,6 +274,7 @@ namespace KrosPlus
             sb.Append("v2\t").Append(DateTime.UtcNow.Ticks).Append('\t').Append(Signature(Fight)).Append('\n');
             sb.Append("n\t").Append(OppTurn).Append('\t').Append(CursesTaken).Append('\t').Append(CursesPlayed).Append('\t')
               .Append(UnknownLeft).Append('\t').Append(UnknownAdded).Append('\t').Append(Approximate ? 1 : 0).Append('\n');
+            if (DeckList != null) sb.Append("d\t").Append(DeckList.God).Append('\t').Append(string.Join(",", DeckList.Cards)).Append('\n');
             foreach (var kv in OppHand)
             {
                 var t = kv.Value;
@@ -312,6 +316,10 @@ namespace KrosPlus
                             Asset = Card(uint.Parse(c[5])), Source = uint.Parse(c[6]), Label = c[7]
                         };
                         break;
+                    case "d":
+                        DeckList = new DeckCards { God = int.Parse(c[1]) };
+                        DeckList.Cards.AddRange(c[2].Split(',').Select(uint.Parse));
+                        break;
                     case "p": PileDelta[c[1]] = int.Parse(c[2]); break;
                     case "f": FirstMoveFrom[int.Parse(c[1])] = (CardLocation)int.Parse(c[2]); break;
                     case "r":
@@ -348,7 +356,7 @@ namespace KrosPlus
         {
             var fight = OmgMain.FightInfo;
             if (fight == null) return;
-            if (!ReferenceEquals(fight, Fight)) Reset(fight, Overlay.TrackedDeck());
+            if (!ReferenceEquals(fight, Fight)) Reset(fight, Overlay.TrackedDeck(fight));
             Dirty = true;
 
             if (evt is FightEndedEvent) { Faces.Clear(); return; }
@@ -505,9 +513,34 @@ namespace KrosPlus
         float H => Screen.height / scale;
 
         // The deck the tracker counts from: the one chosen in the menu, or in a replay the match's own.
-        public static DeckCards TrackedDeck() => Replayer.Active ? Replayer.Deck : DeckCards.From(CurrentDeck());
+        public static DeckCards TrackedDeck(FightInfo fight) =>
+            Replayer.Active ? Replayer.Deck : fight == null ? null : MatchDeck(fight.FightConfig.GameType, (int)fight.Allied.God);
 
-        public static Deck CurrentDeck()
+        // The deck you play this match with. Null when it is not known: never one of another god.
+        public static DeckCards MatchDeck(GameType type, int god)
+        {
+            var deck = type == GameType.Draft ? draftDeck
+                : DeckCards.From(type == GameType.DungeonRoom ? DungeonDeck() : CurrentDeck());
+            return deck != null && deck.God == god ? deck : null;
+        }
+
+        // A drafted deck is not in the collection: the server sends it with each step of the draft.
+        static DeckCards draftDeck;
+        public static void OnDraftState(DraftStateEvent m)
+        {
+            if (m.DeckTradingCards.Count == 0) return;
+            var d = new DeckCards { God = (int)m.CurrentGod.GetValueOrDefault(), Name = "Draft" };
+            d.Cards.AddRange(m.DeckTradingCards);
+            draftDeck = d;
+        }
+
+        // Dungeons remember their own choice of deck.
+        static Deck DungeonDeck()
+        {
+            try { return OmgMain.PlayerProfile.GetDeck(PlayerPreferences.LastDungeonDeckId); } catch { return null; }
+        }
+
+        static Deck CurrentDeck()
         {
             try
             {
@@ -546,7 +579,7 @@ namespace KrosPlus
                 }
                 return;
             }
-            if (!ReferenceEquals(fight, Tracker.Fight)) Tracker.Reset(fight, TrackedDeck());
+            if (!ReferenceEquals(fight, Tracker.Fight)) Tracker.Reset(fight, TrackedDeck(fight));
 
             try
             {
@@ -609,7 +642,6 @@ namespace KrosPlus
             var counts = new Dictionary<string, int>();
             var cards = new Dictionary<string, TradingCardAsset>();
             if (deck == null) { total = 0; note = "deck list not found"; return new List<PileLine>(); }
-            if (deck.God != (int)fight.Allied.God) note = "the selected deck is not this match's god";
 
             foreach (var id in deck.Cards)
             {

@@ -46,7 +46,7 @@ time; reading at the same time is fine.
 | `end_reason` | The server's reason: `DofusDestroyed`, `NoMoreCard`, `PlayerResign`, `PlayerDisconnected` |
 | `turns` | The last turn number reached |
 | `rank_level_before`, `rank_level_after`, `rank_xp_before`, `rank_xp_after`, `ladder_before`, `ladder_after` | Ranked matches: the rank update the server sends after the match |
-| `deck_name`, `deck_cards` | The deck you chose, as JSON `[{"id":..,"name":..,"count":..}]` (not for watched matches) |
+| `deck_name`, `deck_cards` | The deck you chose, as JSON `[{"id":..,"name":..,"count":..}]` (not for watched matches). In a draft, the deck you drafted, named `Draft` |
 | `deck_id` | That deck's id in the game (a GUID): stays the same when you edit the deck |
 | `board` | The board's background |
 | `watched` | 1 for a match you watched as a spectator |
