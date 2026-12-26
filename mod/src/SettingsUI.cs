@@ -65,21 +65,9 @@ namespace KrosPlus
 
         void MakeSettings()
         {
-            settings = Node("Settings", canvasRoot.transform);
-            Stretch(settings);
-            var dim = settings.AddComponent<Image>();
-            dim.color = dimSource != null ? dimSource.color : new Color(0f, 0f, 0.05f, 0.72f);
-            if (dim.color.a < 0.4f) dim.color = new Color(dim.color.r, dim.color.g, dim.color.b, 0.6f);
-            var dimButton = settings.AddComponent<Button>();
-            dimButton.transition = Selectable.Transition.None;
-            dimButton.onClick.AddListener(CloseSettings);
-
             float rowsH = Settings.All.Count * RowH;
             float h = rowsH + 250f;
-            var panel = Node("Panel", settings.transform);
-            Place(panel, 0, 0, 1160, h);
-            Frame(panel);
-            panel.AddComponent<Button>().transition = Selectable.Transition.None;   // clicks on the panel stay on it
+            var panel = Window("Settings", 1160, h, CloseSettings, out settings);
 
             Label(panel.transform, "KROSPLUS", 52, TextAnchor.MiddleCenter, titleColor, 0, h / 2f - 65f, 900, 70, title: true);
             var rows = Node("Rows", panel.transform);
@@ -146,7 +134,8 @@ namespace KrosPlus
         {
             if (settings != null && settings.activeSelf) CloseSettings();
             else if (confirm != null) CloseConfirm();
-            else if (EscapeFilters()) { }
+            else if (browser != null && browser.activeSelf) EscapeBrowser();
+            else if (historyFilters.Escape()) { }
             else if (table != null) table.SetActive(false);
             return true;
         }

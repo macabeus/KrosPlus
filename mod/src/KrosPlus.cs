@@ -1170,7 +1170,7 @@ namespace KrosPlus
             preview = null; previewId = -1;
         }
 
-        static CardView Make(TradingCardAsset asset, int id, Transform parent, Fighter owner)
+        public static CardView Make(TradingCardAsset asset, int id, Transform parent, Fighter owner)
         {
             var cv = OmgMain.PrefabFactory.CreateCardView(new CardInstance(id, asset), owner);
             cv.name = "KrosPlusFace";

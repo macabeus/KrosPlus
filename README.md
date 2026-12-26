@@ -12,10 +12,19 @@ Each feature can be turned on or off.
 | **Opponent info** | On the versus screen and when you point at their name: the opponent's win rate and games played ("54% · 812 games"), and your earlier matches against them ("Met 3 times · you won 2", "Last: Iop, 5 days ago"). "AI" beside the name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
 | **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. A replay shows the cards in the opponent's hand that they play or reveal later; **HIDE CARDS** in the replay bar turns that off. |
 
+**Find decks** (always available, beside *Duplicate* on the collection's deck screen and on *Match*) lists the community's
+decks from [krosmaga.tools](https://krosmaga.tools/decks/browse): filter by god, tag or the cards a deck
+contains (up to five, found as you type), search by name or author, and order by date, likes or how many of the cards you own. *View* shows a deck and
+what you are missing; *Open in editor* opens it in the game's own editor with the cards you have.
+Nothing is saved until you save it there. *Create* and *Create missing* make the cards you lack with
+your Dofus Fragments, at the game's prices, after asking you. KrosPlus contacts the site only once you open the list, and
+sends it nothing about you or your account.
+
 ![A match with KrosPlus: the opponent's hand at the top left, your pile at the right, and the number of cards in each hand](docs/images/header.jpg)
 
 During a match, KrosPlus only shows what both players have already seen, never the opponent's hidden
-cards. It sends nothing to the server and changes none of the game's
+cards. It sends nothing to the server, except the game's own command to create a card when you
+confirm it in *Find decks*, and changes none of the game's
 files except the two lists Unity reads at startup (see [How it works](docs/how-it-works.md)).
 Replays run inside the game alone: no server, no change to your system.
 

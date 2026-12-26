@@ -43,7 +43,8 @@ namespace KrosPlus
             {
                 EnsureMenuItem();
                 UpdateVersus();
-                UpdateFilters();
+                historyFilters.Update();
+                UpdateBrowser();
                 var state = MainStateMachine.Instance != null ? MainStateMachine.Instance.CurrentState : null;
                 bool inMenu = state is MainMenuState && !Replayer.Active && Settings.MatchHistory;
                 if (inMenu || Replayer.Active) EnsureLook();
@@ -57,7 +58,7 @@ namespace KrosPlus
                 if (bar != null && bar.activeSelf != showBar) bar.SetActive(showBar);
                 if (showBar) RefreshBar();
 
-                ClaimEscape((settings != null && settings.activeSelf) || (table != null && table.activeSelf));
+                ClaimEscape((settings != null && settings.activeSelf) || (table != null && table.activeSelf) || (browser != null && browser.activeSelf));
                 if (Replayer.Active && Input.GetKeyDown(KeyCode.Space)) Replayer.TogglePause();
             }
             catch (Exception e)
@@ -209,32 +210,41 @@ namespace KrosPlus
             canvasRoot.AddComponent<GraphicRaycaster>();
         }
 
+        // One saved match as the table shows it.
+        sealed class Entry
+        {
+            public object[] Row;
+            public string Mine, Theirs, Result, Mode, Opponent;
+        }
+
+        readonly FilterBar historyFilters = new FilterBar
+        {
+            Hint = "Opponent name", SearchIn = e => ((Entry)e).Opponent,
+            Filters = new List<Filter>
+            {
+                new Filter { Title = "MY GOD", All = "All gods", Of = e => ((Entry)e).Mine, Gods = true },
+                new Filter { Title = "THEIR GOD", All = "All gods", Of = e => ((Entry)e).Theirs, Gods = true },
+                new Filter { Title = "RESULT", All = "All results", Of = e => ((Entry)e).Result, Shown = v => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(v.ToLowerInvariant()) },
+                new Filter { Title = "MODE", All = "All modes", Of = e => ((Entry)e).Mode },
+            },
+        };
+
         void OpenTable()
         {
             EnsureCanvas();
             if (table == null) MakeTable();
             CloseConfirm();
-            CloseList();
+            historyFilters.UI = this;
+            historyFilters.Changed = () => Fill(fromTop: true);
+            historyFilters.CloseList();
             table.SetActive(true);
             Fill();
-            if (filterBar == null) StartCoroutine(LoadFilters());
+            StartCoroutine(historyFilters.Load(table));
         }
 
         void MakeTable()
         {
-            table = Node("History", canvasRoot.transform);
-            Stretch(table);
-            var dim = table.AddComponent<Image>();
-            dim.color = dimSource != null ? dimSource.color : new Color(0f, 0f, 0.05f, 0.72f);
-            if (dim.color.a < 0.4f) dim.color = new Color(dim.color.r, dim.color.g, dim.color.b, 0.6f);
-            var dimButton = table.AddComponent<Button>();
-            dimButton.transition = Selectable.Transition.None;
-            dimButton.onClick.AddListener(() => table.SetActive(false));
-
-            var panel = Node("Panel", table.transform);
-            Place(panel, 0, 0, 1320, 880);
-            Frame(panel);
-            panel.AddComponent<Button>().transition = Selectable.Transition.None;   // clicks on the panel stay on it
+            var panel = Window("History", 1320, 880, () => table.SetActive(false), out table);
 
             Label(panel.transform, "MATCH HISTORY", 52, TextAnchor.MiddleCenter, titleColor, 0, 375, 900, 70, title: true);
             Btn(panel.transform, "CLOSE", 0, -385, 200, 58, () => table.SetActive(false), 26, pink: true);
@@ -244,17 +254,7 @@ namespace KrosPlus
             Place(header, 0, 243, 1240, 40);
             foreach (var c in cols) Label(header.transform, c.Title, 24, c.Align, new Color(0.55f, 0.75f, 1f), c.X, 0, c.W, 40, title: true);
 
-            var view = Node("View", panel.transform);
-            Place(view, 0, -52, 1240, 540);
-            view.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.3f);
-            view.AddComponent<RectMask2D>();
-            var content = Node("Rows", view.transform);
-            rowsContent = content.GetComponent<RectTransform>();
-            rowsContent.anchorMin = new Vector2(0, 1); rowsContent.anchorMax = new Vector2(1, 1); rowsContent.pivot = new Vector2(0.5f, 1);
-            rowsContent.anchoredPosition = Vector2.zero; rowsContent.sizeDelta = new Vector2(0, 0);
-            var scroll = view.AddComponent<ScrollRect>();
-            scroll.content = rowsContent; scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 40f; scroll.viewport = view.GetComponent<RectTransform>();
+            rowsContent = ScrollList(panel.transform);
 
             message = Label(panel.transform, "", 26, TextAnchor.MiddleCenter, new Color(1f, 0.42f, 0.5f), 0, -52, 1100, 60);
             footer = Label(panel.transform, "", 16, TextAnchor.MiddleCenter, new Color(0.6f, 0.64f, 0.78f), 0, -337, 1240, 30);
@@ -296,8 +296,8 @@ namespace KrosPlus
             }
             catch (Exception e) { message.text = "The match history could not be read."; Debug.LogWarning("[KrosPlus] history read: " + e.Message); }
 
-            FillFilters(all);
-            var found = all.Where(Passes).ToList();
+            historyFilters.Fill(all);
+            var found = all.Where(historyFilters.Passes).ToList();
             var rows = found.Take(MaxRows).ToList();
             if (rows.Count == 0 && string.IsNullOrEmpty(message.text))
                 message.text = all.Count == 0 ? "No history yet. Play a match first." : "No match fits these filters.";
@@ -310,11 +310,7 @@ namespace KrosPlus
             for (int i = 0; i < rows.Count; i++)
             {
                 var r = rows[i].Row;
-                var row = Node("Row", rowsContent);
-                var rt = row.GetComponent<RectTransform>();
-                rt.anchorMin = new Vector2(0.5f, 1); rt.anchorMax = new Vector2(0.5f, 1); rt.pivot = new Vector2(0.5f, 1);
-                rt.sizeDelta = new Vector2(1240, rowH); rt.anchoredPosition = new Vector2(0, -i * rowH);
-                row.AddComponent<Image>().color = i % 2 == 0 ? new Color(1f, 1f, 1f, 0.05f) : new Color(1f, 1f, 1f, 0f);
+                var row = Row(rowsContent, i, rowH);
 
                 long id = (long)r[0];
                 string result = r[7] as string;
@@ -336,6 +332,16 @@ namespace KrosPlus
             }
         }
 
+        // "84 of 136 matches · 45 wins, 39 losses (54%)"
+        static string Summary(List<Entry> shown, int total)
+        {
+            int wins = shown.Count(e => (e.Row[7] as string) == "win"), losses = shown.Count(e => (e.Row[7] as string) == "lose");
+            string text = (shown.Count == total ? "" : shown.Count + " of ") + total + (total == 1 ? " match" : " matches");
+            if (wins + losses == 0) return text;
+            return text + " · " + wins + (wins == 1 ? " win, " : " wins, ") + losses + (losses == 1 ? " loss (" : " losses (")
+                   + Mathf.RoundToInt(100f * wins / (wins + losses)) + "%)";
+        }
+
         static string ShortPath(string path)
         {
             var home = Environment.GetEnvironmentVariable("HOME");
@@ -346,16 +352,17 @@ namespace KrosPlus
             return path;
         }
 
-        // ---- deleting a match ---------------------------------------------------------------
+        // ---- asking first -------------------------------------------------------------------
 
         GameObject confirm;
 
-        // Asks first, in a window like the game's confirmation popup, over the table. (The game's
-        // own popup would open under KrosPlus' window.)
-        void ConfirmDelete(long id, string what)
+        // Asks before something that cannot be undone, in a window like the game's confirmation
+        // popup, over the open one. (The game's own popup would open under KrosPlus' window.)
+        // The pink button is the one that leaves, or the one that destroys something.
+        void Ask(GameObject over, string title, string body, string yes, Action go, bool destroys = false)
         {
             CloseConfirm();
-            confirm = Node("Confirm", table.transform);
+            confirm = Node("Confirm", over.transform);
             Stretch(confirm);
             confirm.AddComponent<Image>().color = new Color(0f, 0f, 0.05f, 0.55f);
             var blocker = confirm.AddComponent<Button>();
@@ -366,14 +373,19 @@ namespace KrosPlus
             Place(panel, 0, 0, 780, 360);
             Frame(panel);
             panel.AddComponent<Button>().transition = Selectable.Transition.None;
-            Label(panel.transform, "DELETE THIS MATCH?", 44, TextAnchor.MiddleCenter, titleColor, 0, 110, 700, 60, title: true);
-            Label(panel.transform, what + "\n<color=#9aa6c8>Its replay goes with it. This cannot be undone.</color>", 24,
+            Label(panel.transform, title, 44, TextAnchor.MiddleCenter, titleColor, 0, 110, 700, 60, title: true);
+            Label(panel.transform, body, 24,
                   TextAnchor.MiddleCenter, new Color(0.95f, 0.96f, 1f), 0, 15, 700, 100);
-            Btn(panel.transform, "DELETE", -120, -110, 200, 58, () => { CloseConfirm(); Delete(id); }, 26, pink: true);
-            Btn(panel.transform, "CANCEL", 120, -110, 200, 58, CloseConfirm, 26);
+            Btn(panel.transform, yes, -120, -110, 200, 58, () => { CloseConfirm(); go(); }, 26, pink: destroys);
+            Btn(panel.transform, "CANCEL", 120, -110, 200, 58, CloseConfirm, 26, pink: !destroys);
         }
 
         void CloseConfirm() { if (confirm != null) { Destroy(confirm); confirm = null; } }
+
+        // ---- deleting a match ---------------------------------------------------------------
+
+        void ConfirmDelete(long id, string what) =>
+            Ask(table, "DELETE THIS MATCH?", what + "\n<color=#9aa6c8>Its replay goes with it. This cannot be undone.</color>", "DELETE", () => Delete(id), destroys: true);
 
         // The match row, its saved messages and its events, in one transaction.
         void Delete(long id)
@@ -509,6 +521,52 @@ namespace KrosPlus
 
         // ---- building blocks ---------------------------------------------------------------
 
+        // A window over the whole screen, framed like the game's popup. A click outside closes it.
+        GameObject Window(string name, float w, float h, Action close, out GameObject window)
+        {
+            window = Node(name, canvasRoot.transform);
+            Stretch(window);
+            var dim = window.AddComponent<Image>();
+            dim.color = dimSource != null ? dimSource.color : new Color(0f, 0f, 0.05f, 0.72f);
+            if (dim.color.a < 0.4f) dim.color = new Color(dim.color.r, dim.color.g, dim.color.b, 0.6f);
+            var dimButton = window.AddComponent<Button>();
+            dimButton.transition = Selectable.Transition.None;
+            dimButton.onClick.AddListener(() => close());
+
+            var panel = Node("Panel", window.transform);
+            Place(panel, 0, 0, w, h);
+            Frame(panel);
+            panel.AddComponent<Button>().transition = Selectable.Transition.None;   // clicks on the panel stay on it
+            return panel;
+        }
+
+        // The scrolling area of a list window; returns the content the rows go in.
+        static RectTransform ScrollList(Transform panel, float y = -52f, float x = 0f, float w = 1240f, float h = 540f)
+        {
+            var view = Node("View", panel);
+            Place(view, x, y, w, h);
+            view.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.3f);
+            view.AddComponent<RectMask2D>();
+            var content = Node("Rows", view.transform).GetComponent<RectTransform>();
+            content.anchorMin = new Vector2(0, 1); content.anchorMax = new Vector2(1, 1); content.pivot = new Vector2(0.5f, 1);
+            content.anchoredPosition = Vector2.zero; content.sizeDelta = Vector2.zero;
+            var scroll = view.AddComponent<ScrollRect>();
+            scroll.content = content; scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 40f; scroll.viewport = view.GetComponent<RectTransform>();
+            return content;
+        }
+
+        // A row of a list window.
+        static GameObject Row(RectTransform content, int i, float height)
+        {
+            var row = Node("Row", content);
+            var rt = row.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 1);
+            rt.sizeDelta = new Vector2(1240, height); rt.anchoredPosition = new Vector2(0, -i * height);
+            row.AddComponent<Image>().color = i % 2 == 0 ? new Color(1f, 1f, 1f, 0.05f) : new Color(1f, 1f, 1f, 0f);
+            return row;
+        }
+
         static GameObject Node(string name, Transform parent)
         {
             var go = new GameObject(name, typeof(RectTransform));
@@ -581,9 +639,11 @@ namespace KrosPlus
     // Pictures KrosPlus draws itself, in the game's icon style: white with a dark blue edge.
     static class Icons
     {
-        static Sprite replay, bin, panel;
+        static Sprite replay, bin, star, panel;
 
         public static Sprite Replay() => replay != null ? replay : replay = Draw(Shape);
+
+        public static Sprite Star() => star != null ? star : star = Draw(StarShape);
 
         public static Sprite Bin() => bin != null ? bin : bin = Draw(BinShape);
 
@@ -607,6 +667,17 @@ namespace KrosPlus
             tex.SetPixels(px);
             tex.Apply();
             return Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        // A five-pointed star: folded onto one half point, then the distance to that point's edge.
+        static float StarShape(Vector2 p)
+        {
+            p -= new Vector2(64, 60);
+            const float outer = 56f, inner = 27f, step = Mathf.PI / 5f;
+            float a = Mathf.Abs(Mathf.Repeat(Mathf.Atan2(p.x, p.y) + step, 2f * step) - step);
+            var q = p.magnitude * new Vector2(Mathf.Sin(a), Mathf.Cos(a));
+            Vector2 tip = new Vector2(0, outer), notch = inner * new Vector2(Mathf.Sin(step), Mathf.Cos(step)), edge = (notch - tip).normalized;
+            return (q.x - tip.x) * -edge.y + (q.y - tip.y) * edge.x;
         }
 
         // A bin: lid with a handle, and a body with three slits.

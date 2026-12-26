@@ -190,3 +190,31 @@ the files' permissions and the bundle's code signature.
 
 The mod reads it again whenever it changes (checked every two seconds); the settings window in the game writes it. A
 missing key means on.
+
+## The deck browser
+
+*Find decks* reads krosmaga.tools the way its own pages do (`mod/src/DeckSite.cs`): one request for the
+headers of every public deck when the window opens (kept for ten minutes), then the cards of each deck
+as it comes into view, three at a time at most, kept until the game closes. Ordering by the cards you own
+needs every deck's cards, so it asks for one god at a time. The *Contains card* filter (`mod/src/DeckContains.cs`) is the
+site's own card search: one request each time the chosen cards change, answered with the decks that have
+all of them. The site's address is not a documented
+service: if it changes, the window says that the site could not be reached and nothing else is affected.
+
+The site's card ids are the game's own card ids, shared by the normal and foil prints; KrosPlus takes the
+prints you own, foil first, checks each card with the game's deck rules, and opens the game's editor with
+the result (`mod/src/DeckBrowser.cs`), as *Duplicate* does. The deck reaches the server only through the
+editor's own *Save*.
+
+**Creating missing cards** (`mod/src/DeckBuying.cs`) is the one thing KrosPlus sends to the server. It is
+the command of the game's own *Create* button (`BuyCardCmd`), under the game's own rule for what can be
+created (`CanBeCrafted`) and at its prices, and only after a confirmation that gives the total and what is
+left. Copies are asked for one at a time, each once the server has added the last one to the collection.
+If ten seconds pass without an answer it stops and never repeats the request, so that no card is paid
+for twice; leaving the deck's page stops the rest too. Rewards cannot be created, and are
+marked as such.
+
+A deck's page is made of the rows of the game's deck editor (`DeckCard`) and, on hover, the game's own card
+(`mod/src/DeckCards.cs`). The three versions of an Infinite character are different cards, most with the same
+name; their stars are the card's place in its group of variants (`CardVariantAsset`), as the game itself
+chooses the card's front. The older table of evolving cards (`EvolutiveCardAsset`) is empty in today's game.
