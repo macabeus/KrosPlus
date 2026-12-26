@@ -36,8 +36,8 @@ sent to the server, and the game's handling of an event is the same with or with
   left the pile, plus every card put back into it. If the total differs from the game's own count,
   the panel says so.
 - **The opponent's hand** is keyed by card instance id. Each card move names the card whose effect
-  caused it, so a Curse from a Curse prism, a Jiji Hair from Jiji or an Orb from a NECRO minion is
-  known. `mod/src/Gifts.g.cs` lists the sources that always give the same card (any other source is
+  caused it, so a Curse from a Curse prism, a Jiji Hair from Jiji, an Orb from a NECRO minion or the
+  Activated Lethal Trap from your Lethal Trap is known. `mod/src/Gifts.g.cs` lists the sources that always give the same card (any other source is
   named: "from Loot T4"), and what a card takes from its owner's deck when its text says so: Mumbow Meow Jumble's card is a Bow Meow, Hunter's a
   Minion, Classy Maskemane's are spells. A turn's own draw names no card; a draw caused by one is
   tagged with it, and a card the opponent draws from your deck (Goud Drawr) is tagged "your card".
