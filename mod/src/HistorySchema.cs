@@ -10,7 +10,7 @@ namespace KrosPlus
         // The layout of the tables. Once released, a file is never rebuilt: a change to the tables
         // raises Version and adds the step that brings a file of the previous version up to it, at
         // the end of Upgrades. Then change Sql (for new files) and docs/match-history.md the same way.
-        public const int Version = 3;
+        public const int Version = 4;
 
         // Upgrades[i] takes a file from version i + 1 to i + 2 (SQL, run in one transaction).
         public static readonly string[] Upgrades =
@@ -24,6 +24,8 @@ namespace KrosPlus
             "ALTER TABLE events ADD COLUMN instance INTEGER; " +
             "UPDATE events SET instance = NULLIF(CAST(substr(data, instr(data, '\"Card\":') + 7) AS INTEGER), 0) WHERE instr(data, '\"Card\":') > 0; " +
             "UPDATE events SET instance = NULLIF(CAST(substr(data, instr(data, '\"CardInstanceId\":') + 17) AS INTEGER), 0) WHERE instance IS NULL AND instr(data, '\"CardInstanceId\":') > 0;",
+            // 3 → 4: the draft a match belongs to (the tables of drafts are new, made by Sql).
+            "ALTER TABLE matches ADD COLUMN draft_id INTEGER;",
         };
 
         // Keep in step with docs/match-history.md.
@@ -56,8 +58,21 @@ CREATE TABLE IF NOT EXISTS matches(
   client_version TEXT,
   krosplus_version TEXT,
   my_wins INTEGER, my_losses INTEGER,  -- career wins and losses when the match started
-  opponent_wins INTEGER, opponent_losses INTEGER
+  opponent_wins INTEGER, opponent_losses INTEGER,
+  draft_id INTEGER                     -- the draft (drafts.id) the match was played in
 );
+CREATE TABLE IF NOT EXISTS drafts(     -- one row per draft whose card choices were seen
+  id INTEGER PRIMARY KEY,
+  started_at TEXT NOT NULL,            -- UTC, ISO 8601: the first cards offered
+  god TEXT,                            -- the god drafted
+  gods_refused TEXT);                  -- the gods turned down before it, comma separated; NULL: not seen
+CREATE TABLE IF NOT EXISTS draft_cards( -- the cards offered at each pick
+  draft_id INTEGER NOT NULL,
+  pick INTEGER NOT NULL,               -- 1 to 15: eight cards offered, three taken
+  slot INTEGER NOT NULL,               -- the card's place in the offer, from 0
+  card_id INTEGER NOT NULL,            -- cards.id
+  picked INTEGER NOT NULL DEFAULT 0,   -- 1: taken. A pick with only taken cards: its offer was not seen
+  PRIMARY KEY(draft_id, pick, slot));
 CREATE TABLE IF NOT EXISTS messages(
   match_id INTEGER NOT NULL, seq INTEGER NOT NULL,
   t_ms INTEGER NOT NULL,               -- since the match started
@@ -127,7 +142,8 @@ FROM parts p JOIN cards c ON c.id = p.card_id GROUP BY p.match_id, p.side, c.dat
             "(and the player's mulligan choice, dir = client) " +
             "as protobuf (replayed by KrosPlus) and as JSON (json); events holds every game event the client executed, " +
             "decoded (data is JSON), with turn and side. match_cards (a view) sums up the cards of each match: per player, the copies " +
-            "seen of the deck, times played and first turn played; join it to matches on match_id for questions about cards. cards holds every card of the game; gods maps god ids. account keeps " +
+            "seen of the deck, times played and first turn played; join it to matches on match_id for questions about cards. drafts and draft_cards hold the cards offered and taken " +
+            "at each pick of a draft (matches.draft_id). cards holds every card of the game; gods maps god ids. account keeps " +
             "the last login's account, collection and god statistics messages as JSON. " +
             "See docs/match-history.md in the KrosPlus repository.";
 

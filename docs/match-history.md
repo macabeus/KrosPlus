@@ -33,6 +33,7 @@ Give your agent this page, or tell it to start from the file itself: `SELECT val
 - Questions about **cards** ("which cards do the opponents play most when I lose?"): `match_cards`, joined to
   `matches` on `match_id`. It already tells deck cards from cards made during the match.
 - Questions about **matches** (win rate, gods, rank, length): `matches`.
+- Questions about **drafts** (what was offered, what you took): `draft_cards`.
 - What happened **turn by turn**: `events`. Anything else: `messages`.
 - Keep to `result IN ('win', 'lose')` for win rates, and leave out `watched = 1` and, for your ladder results,
   `opponent_is_ai = 1`.
@@ -95,6 +96,7 @@ GROUP BY mc.data_id ORDER BY matches DESC;
 | `watched` | 1 for a match you watched as a spectator |
 | `rejoined` | 1 when the recording started or resumed after a reconnection: some messages are missing, so it cannot be replayed |
 | `replayable` | 1 when it can be replayed |
+| `draft_id` | A draft match: the draft it was played in (`drafts.id`) |
 | `client_version`, `krosplus_version` | |
 
 ### `events`: what happened, decoded
@@ -118,6 +120,25 @@ cards moving, cards played, damage, minions moving, action points, turn starts..
 
 You only see what your client saw: the cards the opponent draws are hidden (`card_id` NULL for an
 opponent draw) until they are played or revealed.
+
+### `drafts` and `draft_cards`: the cards offered and taken
+
+One row in `drafts` per draft: `id`, `started_at` (the first cards offered), `god`, and `gods_refused` (the
+gods turned down before it, up to two, comma separated; empty when you kept the first one, NULL when
+KrosPlus did not see the choice). Its matches have its `id` as `draft_id`. Deleting a match
+in the game leaves the draft, which its other matches may share.
+
+`draft_cards` has the cards of each of the 15 picks: `draft_id`, `pick` (1 to 15), `slot` (the place in the
+offer, from 0), `card_id` (`cards.id`) and `picked` (1 for the three taken of the eight offered). A pick with
+only three rows, all taken, is one whose offer KrosPlus did not see.
+
+```sql
+-- How often you take each card when a draft offers it
+SELECT c.name, COUNT(*) AS offered, SUM(d.picked) AS taken
+FROM draft_cards d JOIN cards c ON c.id = d.card_id
+WHERE (SELECT COUNT(*) FROM draft_cards o WHERE o.draft_id = d.draft_id AND o.pick = d.pick) > 3
+GROUP BY c.data_id ORDER BY offered DESC;
+```
 
 ### `messages`: the raw match
 
@@ -175,7 +196,7 @@ for the Sacrier).
 
 ### `meta`
 
-`schema_version` (now 3) and a short description of the file. A newer KrosPlus upgrades an older
+`schema_version` (now 4) and a short description of the file. A newer KrosPlus upgrades an older
 file in place when the game starts, keeping every match. A KrosPlus older than the file leaves it
 untouched and saves nothing (the log says to update KrosPlus); the analysis scripts warn about a
 layout newer than they know.

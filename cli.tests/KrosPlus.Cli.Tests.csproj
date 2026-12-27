@@ -13,4 +13,9 @@
   <ItemGroup>
     <ProjectReference Include="../cli/KrosPlus.Cli.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The mod's own code that needs no Unity, tested here. -->
+    <Compile Include="../mod/src/DraftHistory.cs" Link="mod/DraftHistory.cs" />
+  </ItemGroup>
+
 </Project>

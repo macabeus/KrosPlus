@@ -19,6 +19,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
+using Ankama.OMG.Games.Common;
 using Ankama.OMG.Games.Data.Events;
 using Ankama.OMG.Games.GamesDraftPublicProtocol;
 using Ankama.OMG.Games.GamesPlayingPublicProtocol;
@@ -315,7 +316,7 @@ namespace KrosPlus
         {
             try
             {
-                if (m is DraftStateEvent draft) Overlay.OnDraftState(draft);
+                if (m is DraftStateEvent draft) { Overlay.OnDraftState(draft); if (draft.Step == DraftStep.GodChoice) godChoice = draft; else lastDraft = draft; }
                 if (m == null || !Settings.MatchHistory || Replayer.Active) return false;
                 if (!seen.Add(m)) return false;
                 if (seen.Count > 20000) { seen.Clear(); seen.Add(m); }
@@ -333,6 +334,9 @@ namespace KrosPlus
                 case PlayerGodStatisticsLoadedEvent _:
                 case ListCollectionCardsEvent lc when !lc.Incremental:
                     Account(m);
+                    break;
+                case DraftStateEvent ds when ds.Step != DraftStep.GodChoice:
+                    Draft(ds, 0);
                     break;
                 case GameStartedEvent gs:
                     if (matchId != 0) Close();
@@ -397,6 +401,24 @@ namespace KrosPlus
             HistoryDb.Post(db => db.Run("INSERT OR REPLACE INTO account(type, received_at, json) VALUES (?,?,?)", type, at, json));
         }
 
+        // The card choices of a draft (DraftHistory.cs), and the match played with its deck, if any.
+        static DraftStateEvent lastDraft, godChoice;   // godChoice: the last state of the god's choice, before the cards
+        static void Draft(DraftStateEvent m, long match)
+        {
+            var deck = m.DeckTradingCards.ToList(); var offered = m.PendingCards.ToList();
+            string god = ((God)m.CurrentGod.GetValueOrDefault()).ToString();
+            // Null when the choice of the god was not seen; empty when the first one was kept.
+            var gods = m.GodsRefused.Count > 0 ? m.GodsRefused : godChoice != null && godChoice.CurrentGod == m.CurrentGod ? godChoice.GodsRefused : null;
+            string refused = gods == null ? null : string.Join(",", gods.Select(g => ((God)g).ToString()));
+            var now = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+            long newId = NextId();
+            HistoryDb.Post(db =>
+            {
+                long id = DraftHistory.Save(db, newId, now, god, refused, deck, offered);
+                if (id != 0 && match != 0) db.Run("UPDATE matches SET draft_id = ? WHERE id = ?", id, match);
+            });
+        }
+
         static string Signature(GameStartedEvent gs) =>
             string.Join("/", gs.Players.OrderBy(p => p.Index).Select(p => p.GodId + ":" + p.BoardName)) + "/" + gs.BackgroundName + "/" + gs.MyIndex;
 
@@ -446,6 +468,7 @@ namespace KrosPlus
                 opponent_is_ai, my_level, opponent_level, deck_name, deck_cards, deck_id, board, watched, rejoined, replayable, client_version, krosplus_version,
                 my_wins, my_losses, opponent_wins, opponent_losses)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", new object[] { id }.Concat(args).ToArray()));
+            if (gameType == "Draft" && deck != null && lastDraft != null) Draft(lastDraft, id);
             Debug.Log("[KrosPlus] recording match " + id + (rejoined ? " (rejoined)" : ""));
         }
 

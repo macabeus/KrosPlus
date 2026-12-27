@@ -13,6 +13,7 @@ Tables: see ../docs/match-history.md. What this module gives:
                          unset fields left out)
     match_cards(match_id)  the cards of a match, per player: {side, data_id, card_name,
                          deck_copies, seen, played, first_played_turn}
+    draft_cards(draft_id)  the cards of a draft (a match's draft_id): {pick, slot, card_id, picked}
     account()            {type: message JSON} of the last login: PlayerAccountLoadedEvent,
                          ListCollectionCardsEvent, PlayerGodStatisticsLoadedEvent
     cards()              every card of the game: {id, data_id, name, text, kind, cost, attack,
@@ -55,7 +56,7 @@ _db = None
 
 
 # The layout of the tables these scripts read (HistorySchema.Version in the mod).
-SCHEMA = 3   # 2: matches gained my_wins, my_losses, opponent_wins, opponent_losses; 3: events.instance and the view match_cards
+SCHEMA = 4   # 2: matches gained my_wins, my_losses, opponent_wins, opponent_losses; 3: events.instance and the view match_cards; 4: drafts, draft_cards, matches.draft_id
 
 
 def connect():
@@ -96,6 +97,10 @@ def messages(match_id):
 
 def match_cards(match_id):
     return [dict(r) for r in connect().execute("SELECT * FROM match_cards WHERE match_id = ?", (match_id,))]
+
+
+def draft_cards(draft_id):
+    return [dict(r) for r in connect().execute("SELECT pick, slot, card_id, picked FROM draft_cards WHERE draft_id = ? ORDER BY pick, slot", (draft_id,))]
 
 
 def account():

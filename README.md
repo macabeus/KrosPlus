@@ -102,7 +102,8 @@ In the main menu, the round-arrow button beside the settings button opens your m
 date, mode, gods, opponent, result, turns and length of each match. Filter them by your god, the opponent's god, the result, the
 mode or the opponent's name; the line below the table counts the matches found and your win rate in them. The bin beside a match deletes
 it from your computer, after you confirm (there is no undo). **Decks** shows the deck you played and, of the
-opponent's, the cards the match showed: the game never sends their whole deck. **Replay** plays the match
+opponent's, the cards the match showed: the game never sends their whole deck.
+For a draft it also shows the gods you drew, the cards you were offered at each pick, and the ones you took. **Replay** plays the match
 again from your side, through the game's own spectator view: every card, move and attack as it
 happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A bar at the top pauses it (or press Space), changes the speed, hides or shows the opponent's known cards, or leaves; the game
 menu's *Stop watching* leaves too. The overlay works in a replay as in the match: the opponent's

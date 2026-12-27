@@ -107,12 +107,12 @@ public class HistoryTests : IDisposable
     {
         Seed();
         using var db = new KrosPlus.Sqlite(Db);
-        // A file of the first release: without the match_cards view, the card copies of events, and the
-        // wins and losses columns.
-        db.Exec("DROP VIEW match_cards; ALTER TABLE events DROP COLUMN instance");
+        // A file of the first release: without the match_cards view, the drafts, the card copies of
+        // events, and the wins and losses columns.
+        db.Exec("DROP VIEW match_cards; DROP TABLE drafts; DROP TABLE draft_cards; ALTER TABLE events DROP COLUMN instance");
         db.Run("UPDATE events SET data = ?", "{\"Card\":27,\"TradingCard\":414}");
         db.Run("INSERT INTO events(match_id, seq, t_ms, type, data) VALUES (2, 1, 20, 'NewSummon', ?), (2, 2, 30, 'TurnEnded', '{}')", "{\"CardInstanceId\":31}");
-        foreach (var c in new[] { "my_wins", "my_losses", "opponent_wins", "opponent_losses" })
+        foreach (var c in new[] { "my_wins", "my_losses", "opponent_wins", "opponent_losses", "draft_id" })
             db.Exec($"ALTER TABLE matches DROP COLUMN {c}");
         db.Run("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '1')");
         KrosPlus.HistorySchema.Prepare(db);
@@ -142,6 +142,42 @@ public class HistoryTests : IDisposable
         var rows = db.Query("SELECT side, card_name, deck_copies, seen, played, first_played_turn FROM match_cards WHERE match_id = 1 ORDER BY side, data_id")
             .Select(r => string.Join(" ", r.Select(v => v ?? "-"))).ToArray();
         Assert.Equal(new[] { "me Mine 3 1 0 -", "me Theirs - 0 1 7", "me Not drawn 3 0 0 -", "opponent Theirs - 2 1 4", "opponent Curse - 0 1 6" }, rows);
+    }
+
+    static uint[] Offer(int pick) => Enumerable.Range(0, 8).Select(i => (uint)(pick * 10 + i)).ToArray();
+    static string Picks(KrosPlus.Sqlite db, long draft) => string.Join(" | ", db.Query("SELECT pick, card_id, picked FROM draft_cards WHERE draft_id = ? ORDER BY pick, slot", draft)
+        .GroupBy(r => (long)r[0]!).Select(g => g.Key + ": " + string.Join(" ", g.Select(r => r[1] + ((long)r[2]! == 1 ? "*" : "")))));
+
+    [Fact]
+    public void Draft_choices_are_saved_once_and_survive_a_restart()
+    {
+        using var db = new KrosPlus.Sqlite(Db);
+        KrosPlus.HistorySchema.Prepare(db);
+        long Save(long id, uint[] deck, uint[] offered, string god = "Cra") => KrosPlus.DraftHistory.Save(db, id, "2026-12-26T10:00:00Z", god, "Iop", deck, offered);
+        var none = Array.Empty<uint>();
+        Assert.Equal(0, Save(1, none, none));                                  // choosing the god
+        Assert.Equal(2, Save(2, none, Offer(1)));
+        Assert.Equal(2, Save(3, none, Offer(1)));                              // the same state again
+        Assert.Equal(2, Save(4, new uint[] { 17, 10, 13 }, Offer(2)));          // in the order clicked
+        Assert.Equal(2, Save(5, new uint[] { 17, 10, 13 }, Offer(2)));
+        Assert.Equal("1: 10* 11 12 13* 14 15 16 17* | 2: 20 21 22 23 24 25 26 27", Picks(db, 2));
+        // Pick 2 answered and pick 3 offered and answered while KrosPlus was not looking.
+        Assert.Equal(2, Save(6, new uint[] { 17, 10, 13, 20, 21, 22, 90, 91, 92 }, Offer(4)));
+        Assert.Equal("1: 10* 11 12 13* 14 15 16 17* | 2: 20* 21* 22* 23 24 25 26 27 | 3: 90* 91* 92* | 4: 40 41 42 43 44 45 46 47", Picks(db, 2));
+        // Another draft of the same god, then of another one.
+        Assert.Equal(7, Save(7, none, Offer(5)));
+        Assert.Equal(8, Save(8, none, Offer(5), "Iop"));
+        Assert.Equal(3L, db.Scalar("SELECT COUNT(*) FROM drafts"));
+    }
+
+    [Fact]
+    public void Draft_offer_can_hold_two_copies_of_a_card()
+    {
+        using var db = new KrosPlus.Sqlite(Db);
+        KrosPlus.HistorySchema.Prepare(db);
+        KrosPlus.DraftHistory.Save(db, 1, "x", "Cra", null, Array.Empty<uint>(), new uint[] { 5, 6, 5, 7 });
+        KrosPlus.DraftHistory.Save(db, 2, "x", "Cra", null, new uint[] { 5, 7, 5 }, Array.Empty<uint>());
+        Assert.Equal("1: 5* 6 5* 7*", Picks(db, 1));
     }
 
     [Fact]

@@ -330,7 +330,7 @@ namespace KrosPlus
                 for (int c = 0; c < cells.Length; c++)
                     Label(row.transform, cells[c], c == 4 ? 26 : 21, cols[c].Align, c == 4 ? ResultColor(result) : white, cols[c].X, 0, cols[c].W - 10, rowH, title: c == 4);
                 var entry = rows[i];
-                Btn(row.transform, "DECKS", cols[7].X - 82f, 0, 100, 46, () => OpenMatchDecks(entry, theirs: true), 19);
+                Btn(row.transform, "DECKS", cols[7].X - 82f, 0, 100, 46, () => OpenMatchDecks(entry, MatchPage.Theirs), 19);
                 if (replayable) Btn(row.transform, "REPLAY", cols[7].X + 28f, 0, 108, 46, () => Watch(id), 19);
                 string what = cells[0] + " · " + cells[1] + " · " + cells[2] + " vs " + ((r[4] as string) ?? "?");
                 IconBtn(row.transform, Icons.Bin(), cols[7].X + 112f, 0, 48, 46, () => ConfirmDelete(id, what));
