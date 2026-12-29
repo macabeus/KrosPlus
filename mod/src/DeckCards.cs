@@ -2,10 +2,13 @@
 // the collection screen), and the game's own card beside the row under the mouse.
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
+using Assets.Code.Game.Main;
+using com.ankama.omg.bundle;
 using com.ankama.omg.data;
 
 namespace KrosPlus
@@ -35,6 +38,64 @@ namespace KrosPlus
             for (int i = 0; i < cards.Count; i++)
                 row(rows, cards[i].card, cards[i].count, (i % 3 - 1) * CardColumn, -(i / 3 + 0.5f) * CardLine);
             return rows;
+        }
+
+        // ---- a deck by itself: an opponent's of the offline match (OfflineMenu.cs) -----------
+
+        GameObject deckView;
+        Action fillDeckView;                     // waits for the game's row
+        bool rowAsked;
+
+        public void OpenDeckView(string name, string about, IEnumerable<uint> deck)
+        {
+            EnsureLook();
+            if (!looked) return;
+            EnsureCanvas();
+            CloseDeckView();
+            var cards = deck.Select(Tracker.Card).Where(c => c?.CardData != null).GroupBy(c => c.CardData.Id.Value).Select(g => (g.Last(), g.Count())).ToList();
+            var p = Window("Deck view", 1320, 880, CloseDeckView, out deckView).transform;
+            Label(p, name.ToUpperInvariant(), 40, TextAnchor.MiddleCenter, titleColor, 0, 378, 1200, 60, title: true);
+            Label(p, about, 20, TextAnchor.MiddleCenter, Pale, 0, 332, 1200, 30);
+            Label(p, cards.Sum(c => c.Item2) + " cards", 34, TextAnchor.MiddleCenter, Bright, 0, 292, 1200, 42, title: true);
+            Btn(p, "CLOSE", 0, -385, 200, 58, CloseDeckView, 26, pink: true);
+            var wait = Label(p, "Loading the cards...", 26, TextAnchor.MiddleCenter, Bright, 0, 0, 900, 60);
+            fillDeckView = () =>
+            {
+                wait.gameObject.SetActive(false);
+                CardGrid(p, cards, (rows, card, count, x, y) => KeepName(GameRow(rows, card, count, x, y, CardRowScale, out float right), right));
+            };
+            if (deckCard == null && !rowAsked) StartCoroutine(LoadRow());
+        }
+
+        void CloseDeckView()
+        {
+            if (deckView == null) return;
+            HideCard();
+            Destroy(deckView);
+            deckView = null; fillDeckView = null;
+        }
+
+        void UpdateDeckView()
+        {
+            if (deckView == null) return;
+            if (!(MainStateMachine.Instance.CurrentState is OfflineOpponentState)) { CloseDeckView(); return; }
+            if (fillDeckView != null && deckCard != null) { var fill = fillDeckView; fillDeckView = null; fill(); }
+            UpdateCard();
+        }
+
+        // The game's row, when no list with filters was opened yet: they bring it too (FilterBar.cs).
+        IEnumerator LoadRow()
+        {
+            rowAsked = true;
+            var bundle = AssetBundleManager.LoadAssetBundle(CollectionBundle);
+            while (bundle != null && !bundle.isDone) yield return null;
+            var load = bundle != null ? AssetBundleManager.LoadAsset<GameObject>(CollectionBundle, CollectionPrefab) : null;
+            while (load != null && !load.isDone) yield return null;
+            rowAsked = false;
+            var cards = load?.GetAsset<GameObject>()?.GetComponentInChildren<CardCollectionWindowUI>(true);
+            var window = cards != null ? typeof(CardCollectionWindowUI).GetField("m_deckWindow", Field)?.GetValue(cards) : null;
+            if (window != null) deckCard = typeof(DeckWindow).GetField("m_deckCardPrefab", Field)?.GetValue(window) as DeckCard;
+            if (deckCard == null) Debug.LogWarning("[KrosPlus] deck view: the game's card row was not found");
         }
 
         // The page of a deck, in place of a window's list.

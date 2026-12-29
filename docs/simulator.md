@@ -1,0 +1,225 @@
+# The simulator
+
+`sim/` plays Krosmaga matches without the game: the board, the turns, the AP and prisms, more than 800 cards with
+their effects, and a bot that can play any deck. It is plain C# with no dependency, compiled into both
+programs:
+
+- **the mod** plays the *OFFLINE* matches of the Play screen with it, inside the game, against the bot;
+- **`krosplus sim`** plays matches in a terminal: bot against bot by the hundred, or you against the bot,
+  one command at a time. No game is needed, and nothing is sent anywhere.
+
+It was written to answer questions such as *is this card better than that one in my deck?* without
+playing two hundred ladder matches.
+
+## Measuring a deck
+
+```sh
+krosplus sim decks                                      # what can be played
+krosplus sim run match:latest --games 50                # your last deck against the 24 built-in decks
+krosplus sim compare match:latest --swap "Persian=Nun"  # is it better with that card changed?
+krosplus sim compare iop_top --policy curse_policy=asap --vs cra,xelor   # or played another way?
+krosplus sim game iop_top --vs cra --seed 12 --decisions                 # read one match, and why
+```
+
+`krosplus sim help` lists every command and option. Add `--json` to any of them for one JSON object on
+stdout; a failure exits with 1 and prints `{"ok": false, "error": "..."}`.
+
+A deck can be a built-in key, `match:<id>` or `match:latest` (from the [match history](match-history.md)),
+`saved:<name>` (a deck of your account, as of the last login) or a JSON file, the same shape as
+`krosplus sim deck <deck> --json` prints:
+
+```json
+{"name": "Mine", "god": "Ecaflip", "cards": {"Shesearch": 3, "Jiji": 1}, "policy": {"aggression": 1.2}}
+```
+
+### A smarter, slower bot
+
+By default the bot looks one card ahead, which is quick enough for hundreds of matches. With `--policy think=60` (and
+`--vs-policy think=60` for the opponent) it plans whole turns: it searches sequences of plays, then plays the best ones
+forward some turns against guesses of what it cannot see, and keeps the one that ends best. It won 82% (± 9) of its
+matches against the quick bot with the same decks, and takes some 50 times longer. `sim policy` lists the settings (`think`, `beam`,
+`lines`, `horizon`, `scale`, `judged_by`, `wide`, `ideas`, `sooner`, `reply`). `sim game --decisions` then prints the sequences it compared and how often each won.
+
+The opponent of an offline match (`offline` in the arena) thinks the same way, but a small neural network (`sim/Net.cs`) judges the
+positions, ranks a wide list of turns before the playouts, and picks the plays inside them. It won 62.4% (60 to 65) of 1,000 matches against
+`thinker`, with the same decks and in the same time.
+
+- It learned from who won some 150,000 matches of bot against bot. In them a deck also wins because bots play it well; people may
+  not agree. So each deck's worth was learned apart and left out: the network only says how good a position is.
+- It counts everything as open, so it only ever looks at imagined matches, where the hidden cards are guesses.
+- Its weights are `sim/judge.net`. A card that it never saw counts as an unknown one until it is trained again; change
+  `NetInput` or the inputs of `Judge`, and it must be trained again too.
+
+The planner decides on a whole turn at once and keeps to it. It thinks again only when the match does not look as it expected,
+for example after a drawn card or a die, so a turn of many cards gets as much thought as a short one. For a card that points at a cell it tries
+some of every sort: cells its own minions will walk over, cells nobody will, and cells an enemy will.
+A card's `Hint.Pointless` names plays that nothing would come of, such as a harmful Glyph with no enemy around it: the bot keeps the card
+while its hand has room.
+Of the same plays in another order it keeps the order that ends best, and it plays its Curses as early as it can: one may win at once
+or show a Dofus. A win counts a little less for every turn it takes (`sooner`), so it does not put off a likely one. Both judges count
+a minion with Gangreed only by the life it will have left at the Dofus ahead.
+
+Use the quick bot to compare decks, and the thinking one to check a surprising result or to practise in `sim play`.
+
+### Which bot plays better? The arena
+
+```sh
+krosplus sim arena thinker quick                        # 200 pairs of matches
+krosplus sim arena thinker:horizon=6 thinker --test 3   # play until it is clear whether that is 3 points better
+krosplus sim arena thinker quick rusher defender --pairs 60   # a rating for each
+krosplus sim arena thinker+hand thinker                 # what would seeing the other hand be worth?
+krosplus sim arena thinker quick --pair 17              # read both matches of a pair, and what the bots thought
+```
+
+`run` and `compare` measure decks; `arena` measures how well a bot plays. It is made so that a small gain can be told
+from luck:
+
+- **Matches come in pairs.** Both have the same decks, shuffles and seats, and the bots change sides, so good cards help
+  both alike. A bot against itself wins exactly 50%. The interval counts pairs, not matches.
+- **Every god plays as often**, whatever its number of built-in decks. `matches with` shows where a bot does worse; ten
+  gods make ten chances for a false alarm, so test a suspect again with `--decks` and another `--seed`.
+- **A bot cannot peek.** It never gets the match, only `Game.SeenBy`: the other hand and deck are blank, and what is
+  hidden is dealt again. Tests change everything hidden and check that no bot decides otherwise. All matches of `krosplus sim`,
+  and those in the game, are played like this.
+- **It does not know the deck it meets.** The thinkers guess the other deck from the built-in ones; the very deck they
+  face is taken out, unless `--known-decks`.
+- **`--test <points>`** is the sequential test that chess engines use (SPRT). It stops as soon as the result is clear, and
+  is wrong about 1 time in 20: it calls a bot "better" that is no better, or misses one that is that many points better.
+  For a gain between 0 and that number it may say either. Do not stop by hand when the interval looks good: that finds false winners.
+- **Compare bots that take as long.** `thinking per decision` tells; measure it with nothing else running.
+
+A bot is a base with settings (`sim policy` lists them), as `thinker:beam=10,lines=20`. Each deck brings its own policy, which these
+change. `rusher` and `defender` are attackers: they play one-sidedly to find weaknesses that a fight between similar bots
+does not show. To try a change in the code, put it behind a new setting in `Policy`, and let the bot meet itself with and without.
+
+### Reading the numbers
+
+- **A card with star levels has a name for each.** `Adamai` is the 6 AP one, `Adamai#446` the 4 AP one and
+  `Adamai#61` the 8 AP one (the number is a trading card id). Decks taken from a match or from the game keep
+  their levels. The table is in `sim/Cards/Levels.cs`.
+- **Seeds are in a reserve beside the hand**, 10 at most, as in the game: `seeds` in the state of `sim play`,
+  `play Seed` among its actions.
+- **The seed decides everything.** The same decks, seed and settings give the same match, on every
+  computer. To look into match 57 of a run, use `sim game` with its seed.
+- **Look at the interval, not the percentage.** 100 matches leave about 10 points of doubt each way,
+  400 about 5. `run` prints the 95% interval.
+- **Compare decks with `compare`**, not with two `run`s: both decks meet the same opponents with the same
+  seeds, so less of the difference is luck. One changed card is often worth a point or two: that takes
+  thousands of pairs to see. "No clear difference" means exactly that, not "equal".
+- **Trying many swaps finds false winners.** Out of twenty useless swaps, one looks good at 95%. Check a
+  winner again with another `--seed`.
+- **`win drawn` and `not drawn`** compare matches where the card was drawn with those where it was not.
+  A card that wins when drawn late in long matches is not better for it: use `compare` to decide.
+- **It ranks ideas; it does not predict your win rate.** One bot plays every deck and never gives up. Against 121 recorded ranked matches, bot matches came out alike in length (13.4
+  turns against 14.2 for those played to the last Dofus), cards per turn, AP spent and Dofus damage, but
+  not in the win rate against each god.
+
+### How close it is to the real game
+
+`krosplus sim check` plays the matches of your own history again, one recorded play or end of turn at a time, and lists
+where the simulator ends up elsewhere than the server did. On the author's 211 matches all 16,651 steps come out
+exactly as recorded. A name (`--card`) or match ids narrow it down, and `--verbose` shows each difference. Luck and
+hidden cards are taken from the recording where it shows them. This checks only cards that were played in those
+matches: every collectible card was played at least once, but some star levels never were and follow their text, and comments with
+"from the card alone" in `sim/Cards/` mark them. Every card of the game has an effect; after a game update,
+`krosplus sim cards --missing` lists new ones that do not.
+
+It also checks what the game would *show*. For each step the same code that runs an offline match writes its messages
+(the events the game animates), and they are compared with the ones the server sent: what happens, in which order, and
+what stands under what. On the same matches 99.6% of the steps have exactly the server's messages; in about half of the others
+only the order or the grouping differs. In `--verbose`, a line with `-` was sent only by the server, one with `+` only by
+the simulator. The costs shown on the player's cards are compared too, on a line of their own.
+A step whose board differs is not compared either.
+The same messages do not prove that the game shows them well: look at it in an offline match.
+
+`sim deck` and `sim cards` say when a card's effect is not simulated: such a card is played as its cost
+and stats alone. `run` and `compare` repeat it as a note.
+
+## Playing against the bot in the terminal
+
+```sh
+krosplus sim play new match:latest --vs cra_top --id m1
+krosplus sim play mulligan m1 0,2
+krosplus sim play show m1
+krosplus sim play act m1 "play Shesearch 8,2" --end
+```
+
+`show` gives what a player would see, never the bot's hand or its hidden Dofus. The board is 10 columns by
+5 rows, written `column,row`; the first player's Dofus are on column 0 and its minions walk right, the
+second player's are on column 9 and walk left. If a card asks for a choice, the match waits for
+`play choose`. The matches are in the folder `sim` beside the match history, as the two decks, the seed and
+your moves: each command plays the match again from the start. (So the file holds what is hidden in the
+match. Reading it is cheating at solitaire.)
+
+## Changing it
+
+```
+sim/Game.cs, Game.Effects.cs   the rules, and what a card's effect can call (deal damage, summon, draw...)
+sim/CardDef.cs                 what a card can define: its stats and one function per moment
+sim/Cards/*.cs                 the cards
+sim/CardTable.g.cs             names, ids and stats of all the game's cards, for those not in Cards/
+sim/Decks.g.cs                 the built-in decks, and how the bot plays each
+sim/Game.Aims.cs               what each card may be played on, by the game's own numbers
+sim/Runner.cs                  the referee, what a player may see (SeenBy), and IPlayer for a player of your own
+sim/Bot.cs                     the quick bot and its Policy
+sim/Planner.cs                 the thinking bot
+sim/Judge.cs                   what both look at in a position; JudgeWeights.g.cs says how much it counts
+sim/Net.cs, NetInput.cs        the neural judge and what it reads of a position; its weights are judge.net
+sim/Live/                      a match told as the messages the game's client expects (offline matches)
+cli/src/Sim/                   krosplus sim
+```
+
+From the repository, `dotnet run --project cli -c Release -- sim ...` runs the command with your changes. For
+experiments the command line does not cover, call the classes from a small program or a test:
+
+```csharp
+var game = new Game(Deck.Find("iop_top").Cards, Deck.Find("cra").Cards, seed: 7);
+Runner.Play(game, new Bot(new Policy { Aggression = 1.4 }), new MyPlayer(), check: true);
+Console.WriteLine(game.LogText());
+```
+
+`Registry.Add(new CardSet { ... })` adds cards, or replaces some, without touching `Cards/`.
+
+**A card** is a `CardDef` with the functions it needs, for example:
+
+```csharp
+new CardDef("Will Skass", 2, 2, 1) { God = "Ecaflip", Tags = { "ecaflip" }, OnPlay = WillSkass,
+                                     Hint = new Hint { Order = 85, Value = WillSkassValue } }
+```
+
+`Hint` tells the bot what the look-ahead cannot see: play it early or late in a turn, keep it for a combo.
+A comment such as `m38 t4` names the evidence: turn 4 of the 38th recorded match of the author. Those
+matches are not in the repository, but the comment says that the behaviour was seen, not guessed. The
+`Notes` at the end of each file list what is simplified or assumed; `sim cards <name>` prints them.
+
+A card can point at one or two places. The second one of a spell goes through `game.SecondMinion` or
+`game.SecondPlace`: they use what the player clicked, choose for the bot, and tell the client, whose
+animation needs both places.
+
+Keep three things true, and `dotnet test cli.tests` checks them: the same seed gives the same match (take
+every random number from `game.Rng`, and never let the order of a `HashSet` or a `Dictionary` decide
+anything); the match never breaks its own invariants; and in a live match the client's picture is always
+the simulator's.
+
+No card text belongs in this repository, since it is Ankama's: `sim cards` reads it from your own match history
+file, where the mod puts it.
+
+## Offline matches in the game
+
+*OFFLINE* on the Play screen, above *TRAINING*, opens a second page with the opponent's god and deck, on
+two tabs: *Built-in decks* (with the game's starter deck), where it opens, and *My decks*. *VIEW DECK*
+shows the cards of the chosen one, in the window of the match history's decks. The match is the game's own fight screen
+(`mod/src/OfflineMenu.cs`, `mod/src/Offline.cs`):
+
+- As in a [replay](how-it-works.md#replays), the game is given a connection with no socket behind it. What the
+  game sends (play a card, end the turn) goes to a `LiveMatch` in a thread of its own, and the messages that
+  it answers are handed to the game. Nothing of the match reaches Ankama's server.
+- So there is no reward, quest or rank, and the match is not in the match history. You must still be
+  logged in: the game does not reach the Play screen otherwise.
+- The game drops a whole message when one field that it insists on is missing, a 0 included. `sim/Live/Needs.cs` lists them for
+  every event, and the tests check it.
+- The bot decides on a copy of the match (`Game.SeenBy`) where your hand and deck are blank and your hidden Dofus are
+  dealt again. It does not know your cards; it guesses them from the decks of your god.
+- It is the thinking bot with the neural judge: about two seconds for most turns, four at most.
+- Before a match with cards whose effect is not simulated, the game names them and asks.
+- The match's log is written to the game's `Player.log`.

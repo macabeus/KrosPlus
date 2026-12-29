@@ -12,11 +12,12 @@ $version = ([xml](Get-Content ..\cli\KrosPlus.Cli.csproj)).Project.PropertyGroup
 if (-not $version) { throw "no <Version> in cli/KrosPlus.Cli.csproj" }
 Set-Content build\Version.cs "[assembly: System.Reflection.AssemblyVersion(""$version"")]"
 $names = "mscorlib","netstandard","System","System.Core","UnityEngine","UnityEngine.CoreModule","UnityEngine.IMGUIModule",
-         "UnityEngine.InputLegacyModule","UnityEngine.UIModule","UnityEngine.UI","UnityEngine.TextRenderingModule",
-         "UnityEngine.PhysicsModule","Main","Ankama.OMG.Data","Ankama.Utilities","Ankama.SpinConnection","Ankama.OMG.Protocol","Google.Protobuf"
+         "UnityEngine.InputLegacyModule","UnityEngine.UIModule","UnityEngine.AnimationModule","UnityEngine.UI","UnityEngine.TextRenderingModule",
+         "UnityEngine.PhysicsModule","UnityEngine.UnityWebRequestModule","Newtonsoft.Json","Main","Ankama.OMG.Data","Ankama.Utilities","Ankama.SpinConnection","Ankama.OMG.Protocol","Google.Protobuf"
 $refs = $names | ForEach-Object { "-r:" + (Join-Path $Managed "$_.dll") }
-$src = @(Get-ChildItem src\*.cs | ForEach-Object { $_.FullName }) + (Resolve-Path build\Version.cs).Path
+$src = @(Get-ChildItem src\*.cs) + @(Get-ChildItem ..\sim -Recurse -Filter *.cs) | ForEach-Object { $_.FullName }
+$src += (Resolve-Path build\Version.cs).Path
 & dotnet $csc.FullName -nologo -nostdlib -noconfig -target:library -langversion:9 -optimize -deterministic `
-  -nowarn:CS1701,CS1702 -out:build\KrosPlus.dll @refs @src
+  -nowarn:CS1701,CS1702 -out:build\KrosPlus.dll -resource:..\sim\judge.net,judge.net @refs @src
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 "built mod\build\KrosPlus.dll $version"

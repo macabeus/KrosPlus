@@ -47,6 +47,7 @@ namespace KrosPlus
                 historyFilters.Update();
                 UpdateMatchDecks();
                 UpdateBrowser();
+                UpdateDeckView();
                 var state = MainStateMachine.Instance != null ? MainStateMachine.Instance.CurrentState : null;
                 bool inMenu = state is MainMenuState && !Replayer.Active && Settings.MatchHistory;
                 if (inMenu || Replayer.Active) EnsureLook();
@@ -60,7 +61,7 @@ namespace KrosPlus
                 if (bar != null && bar.activeSelf != showBar) bar.SetActive(showBar);
                 if (showBar) RefreshBar();
 
-                ClaimEscape((settings != null && settings.activeSelf) || (table != null && table.activeSelf) || (browser != null && browser.activeSelf));
+                ClaimEscape((settings != null && settings.activeSelf) || (table != null && table.activeSelf) || (browser != null && browser.activeSelf) || deckView != null);
                 if (Replayer.Active && Input.GetKeyDown(KeyCode.Space)) Replayer.TogglePause();
             }
             catch (Exception e)
@@ -134,7 +135,7 @@ namespace KrosPlus
         static readonly HashSet<string> described = new HashSet<string>();
 
         // A copy of a game object without the game's other scripts, its click handlers switched off.
-        static GameObject Copy(GameObject source, Transform parent)
+        internal static GameObject Copy(GameObject source, Transform parent)
         {
             var go = Instantiate(source, parent, false);
             var removed = new List<string>();

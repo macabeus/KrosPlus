@@ -20,6 +20,8 @@ Usage:
                                    its audio plugin (see below)
   krosplus history                 Your last matches, from the match history file
   krosplus query "<sql>"           Run a read-only SQL query on the match history (for analysis)
+  krosplus sim <command>           The simulator behind the game's OFFLINE matches: measure a deck,
+                                   compare two, play the bot in the terminal (krosplus sim help)
   krosplus gui                     Open the same controls in your browser
 
 Options:
@@ -44,6 +46,8 @@ Match history: with the history feature on, the game saves every match in a SQLi
 Windows. The Replays button in the game's main menu plays them again. Its tables are described in
 docs/match-history.md; krosplus query runs SQL on it (sqlite3 works too).
 """;
+
+if (args.Length > 0 && args[0] == "sim") return KrosPlus.Cli.Simulator.SimCli.Run(args.Skip(1).ToList());
 
 var rest = new List<string>();
 string? gameDir = null, from = null; bool json = false, noBrowser = false; int port = 0, limit = 20;
