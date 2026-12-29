@@ -1,14 +1,15 @@
 # Building KrosPlus
 
-Two parts: the mod (`mod/`, the DLL the game loads) and the installer (`cli/`, the `krosplus`
-program, which carries a copy of the mod inside).
+Three parts: the mod (`mod/`, the DLL the game loads), the installer (`cli/`, the `krosplus`
+program, which carries a copy of the mod inside), and the simulator (`sim/`), compiled into both
+([The simulator](simulator.md)). A change in `sim/` therefore needs both built again.
 
 ## The installer
 
 Needs the [.NET 7 SDK](https://dotnet.microsoft.com/download) or later.
 
 ```sh
-dotnet test cli.tests        # installer tests (a fake game folder; the real game is not touched)
+dotnet test cli.tests        # installer (a fake game folder; the real game is not touched) and simulator
 ./publish.sh                 # dist/release/krosplus-{macos-arm64,macos-x64,windows-x64.exe}
 ```
 

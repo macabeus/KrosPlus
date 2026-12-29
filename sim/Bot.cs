@@ -1,0 +1,623 @@
+#nullable disable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace KrosPlus.Sim
+{
+    /// <summary>The knobs of the bot. Set one by name with Set, as deck files and `--policy` do.</summary>
+    public sealed class Policy
+    {
+        /// <summary>hold: Curses only to destroy a Dofus this turn. spare: when nothing better uses the AP. asap: first, every turn.</summary>
+        public string CursePolicy = "spare";
+        /// <summary>1 to 5: how many enemy Dofus rows, the most damaged first, count in full; the others count 45%.</summary>
+        public int FocusRows = 2;
+        /// <summary>Cards with a Combo hint. none: like any other. partial: never alone, but as soon as two pieces can be
+        /// played this turn. full: only when a whole combo can be.</summary>
+        public string ComboPatience = "partial";
+        /// <summary>The round from which combo pieces may be played alone anyway.</summary>
+        public int ComboDeadline = 13;
+        /// <summary>The bot wants fewer cards than this after its turn.</summary>
+        public int HandCap = 8;
+        /// <summary>The weight of damage to enemy Dofus against board and defence. 1.5 races, 0.7 defends.</summary>
+        public double Aggression = 1.0;
+        /// <summary>smart: when a play gains more than the AP it costs. asap: every turn. never.</summary>
+        public string ReservePolicy = "smart";
+        /// <summary>How many cells per minion card, and targets per card, the look-ahead tries.</summary>
+        public int MaxCells = 5, MaxTargets = 8;
+        /// <summary>Look-ahead repetitions for cards whose hint says Random.</summary>
+        public int Samples = 3;
+        /// <summary>Starting cards that cost more are replaced.</summary>
+        public int MulliganMaxCost = 4;
+        /// <summary>A play must gain at least this.</summary>
+        public double MinGain = 0.3;
+        /// <summary>For how many of its best plays the bot also looks at the best card to play right after. 0: about 3 times faster.</summary>
+        public int Depth2 = 3;
+        /// <summary>How many playouts to spend on a decision (Planner). 0: only the look-ahead above.</summary>
+        public int Think = 0;
+        /// <summary>Planner: how many sequences of plays go on at each step, and how many are played forward.</summary>
+        public int Beam = 6, Lines = 12;
+        /// <summary>Planner: how many turns, of both players, a playout goes on.</summary>
+        public int Horizon = 4;
+        /// <summary>Planner: how fast a better position becomes a sure win; higher is slower.</summary>
+        public double Scale = 18;
+        /// <summary>Planner: who judges the end of a playout. formula: Evaluate. network: Net.</summary>
+        public string JudgedBy = "formula";
+        /// <summary>Planner: so many lines first get a quick look, only at where they leave the match, in WideWorlds guesses
+        /// of what is hidden; the best Lines of them are played forward. 0: no first look.</summary>
+        public int Wide = 0, WideWorlds = 6;
+        /// <summary>Planner: in the turns of a playout, the network chooses among so many plays that the formula proposes. 0: the formula alone.</summary>
+        public int Reply = 0;
+        /// <summary>Planner: while it searches a turn, the network may add so many ways to play each card that the formula passes over.</summary>
+        public int Ideas = 0;
+        /// <summary>Planner: how much less a win is worth for each turn it takes: the reply it expects may be too kind.</summary>
+        public double Sooner = 0.0;
+
+        static readonly Dictionary<string, string[]> choices = new Dictionary<string, string[]>
+        {
+            ["curse_policy"] = new[] { "hold", "spare", "asap" }, ["combo_patience"] = new[] { "none", "partial", "full" },
+            ["reserve_policy"] = new[] { "smart", "asap", "never" }, ["judged_by"] = new[] { "formula", "network" },
+        };
+
+        public static IEnumerable<string> Knobs => typeof(Policy).GetFields().Where(f => !f.IsStatic).Select(f => Snake(f.Name));
+        static string Snake(string s) => string.Concat(s.Select((c, i) => char.IsUpper(c) ? (i > 0 ? "_" : "") + char.ToLowerInvariant(c) : c.ToString()));
+
+        /// <summary>For example Set("curse_policy", "asap"). Throws ArgumentException on an unknown knob or value.</summary>
+        public Policy Set(string knob, string value)
+        {
+            var f = typeof(Policy).GetFields().FirstOrDefault(x => !x.IsStatic && Snake(x.Name) == knob);
+            if (f == null) throw new ArgumentException($"unknown policy knob \"{knob}\" (known: {string.Join(", ", Knobs)})");
+            if (choices.TryGetValue(knob, out var ok) && !ok.Contains(value)) throw new ArgumentException($"{knob} must be one of: {string.Join(", ", ok)}");
+            try { f.SetValue(this, Convert.ChangeType(value, f.FieldType, System.Globalization.CultureInfo.InvariantCulture)); }
+            catch (FormatException) { throw new ArgumentException($"{knob} must be a number, not \"{value}\""); }
+            return this;
+        }
+
+        public Policy Clone() => (Policy)MemberwiseClone();
+        public override string ToString() => string.Join(" ", typeof(Policy).GetFields().Where(f => !f.IsStatic)
+            .Select(f => Snake(f.Name) + "=" + Convert.ToString(f.GetValue(this), System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>
+    /// A heuristic player for any deck. For every card it could play it copies the game, plays the card
+    /// on the copy, lets its minions and then the enemy's walk, and scores the position (Evaluate). It
+    /// plays the card with the best gain over playing nothing, until nothing gains. The copy has
+    /// reshuffled decks and its own dice, so the bot never reads the future; a card's effect needs no
+    /// explanation, only what pays off later than the next walk needs a Hint.
+    /// </summary>
+    public class Bot : IPlayer
+    {
+        protected const double WIN = 1e6;
+        const int ROWS = Game.ROWS;
+
+        /// <summary>A play the bot scored. Gain is over playing nothing.</summary>
+        public sealed class Scored
+        {
+            public double Gain, Total;
+            public GameAction Action;
+            public bool NeedsReserve;
+            public int[] Choices;
+            public Card Card;
+            public int Cost, ApAfter;
+        }
+
+        public readonly Policy Policy;
+        /// <summary>Called with every play scored for a decision, the best first.</summary>
+        public Action<Game, List<Scored>> OnDecision;
+        /// <summary>In a match it only imagines: the network chooses among so many of its best plays.</summary>
+        internal int NetPick;
+        List<string> plan = new List<string>();                      // the cards of a combo under way
+        protected (bool Destroyed, bool Revealed)[] known;                      // the enemy Dofus of the real game during a decision
+
+        public Bot(Policy policy = null) { Policy = policy ?? new Policy(); }
+
+        // ---- evaluation ----------------------------------------------------------------------
+
+        /// <summary>The n enemy Dofus rows to hit: most damaged, then known real, then an open lane.</summary>
+        static List<int> FocusRows(Game g, int p, int n)
+        {
+            var en = g.Dofus[1 - p];
+            var open = new HashSet<int>(g.Minions.Where(m => m.Owner == p && m.Mp > 0 && g.FirstEnemyAhead(m).Minion == null).Select(m => m.Row));
+            return Enumerable.Range(0, ROWS).Where(r => !en[r].Destroyed).OrderBy(r => en[r].Life)
+                .ThenBy(r => en[r].Revealed && en[r].Real ? 0 : 1).ThenBy(r => en[r].Revealed && !en[r].Real ? 1 : 0)
+                .ThenBy(r => open.Contains(r) ? 0 : 1).ThenBy(r => r).Take(Math.Max(1, n)).ToList();
+        }
+
+        static double HandValue(CardDef d) =>
+            d.Hint.Junk ? -0.8 : d.Tags.Contains("curse") ? 0.5 : 1.2 + 0.25 * Math.Min(d.Cost, 8) + d.Hint.HandValue;
+
+        public static (bool Destroyed, bool Revealed)[] Knowledge(Game g, int p) => g.Dofus[1 - p].Select(d => (d.Destroyed, d.Revealed)).ToArray();
+
+        /// <summary>One point of log-odds in the points of Evaluate, which the hints of the cards are written in.</summary>
+        const double POINTS = 18.0;
+        [ThreadStatic] static double[] features;
+
+        /// <summary>
+        /// How good the position is for p; higher is better. Uses only what p may know. `known`: the
+        /// enemy Dofus of the real game when `g` is a look-ahead copy. A hidden Dofus destroyed on the copy
+        /// counts by its odds of being real.
+        /// </summary>
+        public static double Evaluate(Game g, int p, Policy policy, (bool Destroyed, bool Revealed)[] known = null)
+        {
+            int o = 1 - p;
+            var en = g.Dofus[o];
+            known ??= Knowledge(g, p);
+            if (g.Winner == o) return -WIN;
+            if (g.Winner == Game.DRAW) return 0.0;
+            // A hidden Dofus destroyed on a look-ahead copy counts by its odds of being real.
+            int knownReal = 0, hidden = 0, sure = 0, maybe = 0;
+            for (int r = 0; r < ROWS; r++)
+            {
+                bool open = known[r].Revealed || known[r].Destroyed;
+                if (open && en[r].Real) knownReal++;
+                if (!open) hidden++;
+                if (en[r].Destroyed && open && en[r].Real) sure++;
+                if (en[r].Destroyed && !open) maybe++;
+            }
+            if (sure >= 2) return WIN;
+            double win = 0.0;
+            if (maybe > 0)
+            {
+                double each = Math.Min(1.0, Math.Max(0.0, (3 - knownReal) / (double)hidden));
+                if (sure == 1) win = 1.0 - Math.Pow(1.0 - each, maybe);
+                else if (maybe >= 2) win = Math.Min(1.0, each * Math.Min(1.0, Math.Max(0.0, (2 - knownReal) / (double)(hidden - 1))) * (maybe >= 3 ? 2.0 : 1.0));
+                if (win >= 1.0) return WIN;
+            }
+            var f = features ??= new double[Judge.Count];
+            Judge.Read(g, p, known, f);
+            double v = 0.0;
+            for (int i = 0; i < f.Length; i++) if (f[i] != 0) v += f[i] * JudgeWeights.Of[i] * (Judge.Attacking[i] ? policy.Aggression : 1.0);
+            if (win > 0) { double q = win + (1 - win) / (1 + Math.Exp(-v)); v = Math.Log(q / (1 - q)); }
+            return POINTS * v;
+        }
+
+        // ---- playing -------------------------------------------------------------------------
+
+        public virtual List<int> Mulligan(Game g, int p)
+        {
+            var toss = new List<int>();
+            for (int i = 0; i < g.Players[p].Hand.Count; i++)
+            {
+                var d = g.Players[p].Hand[i].Def;
+                if (d.Hint.Mulligan != "keep" && (d.Hint.Mulligan == "toss" || d.Cost > Policy.MulliganMaxCost || d.Hint.Junk)) toss.Add(i);
+            }
+            return toss;
+        }
+
+        /// <summary>A whole turn in a match that the bot only imagines, where nothing needs hiding. Runner.TakeTurn plays a real one.</summary>
+        internal void Imagined(Game g, int p)
+        {
+            NewTurn();
+            for (int guard = 0; g.Phase == "play" && g.Active == p && guard < 40; guard++)
+            {
+                var pick = Decide(g, p);
+                if (pick == null) break;
+                if (pick.UseReserve) g.Act(GameAction.Reserve);
+                g.Act(pick.Action, pick.Choices);
+            }
+            if (g.Phase == "play" && g.Active == p) g.Act(GameAction.End);
+        }
+
+        public virtual void NewTurn() => plan.Clear();
+
+        static void PlayOut(Game sim, int p)
+        {
+            bool ended = sim.Active != p;                 // the card ended the turn itself ("Your turn ends")
+            if (sim.Phase == "play") sim.EndTurn(false);
+            if (!ended && sim.Phase == "play") sim.SimulateWalk(1 - p);
+        }
+
+        protected static ulong SeedFor(Game g, int p, int k) => g.Seed * 1000003UL + (ulong)(g.TurnId * 9176L + k * 31 + g.Players[p].Hand.Count);
+
+        protected double? ScoreState(Game g, int p, bool reserve, GameAction? action, int[] choices, int samples)
+        {
+            double total = 0.0;
+            for (int k = 0; k < samples; k++)
+            {
+                var sim = g.Clone(SeedFor(g, p, k));
+                try
+                {
+                    if (reserve) sim.Act(GameAction.Reserve);
+                    if (action != null) sim.Act(action.Value, choices);
+                }
+                catch (IllegalPlayException) { return null; }
+                PlayOut(sim, p);
+                total += Evaluate(sim, p, Policy, known);
+            }
+            return total / samples;
+        }
+
+        protected List<Scored> Score(Game g, int p, List<(GameAction Action, bool NeedsReserve)> plays, double nothing)
+        {
+            var pl = g.Players[p];
+            var scored = new List<Scored>();
+            foreach (var (action, need) in plays)
+            {
+                var card = g.CardOf(p, action);
+                var hint = card.Def.Hint;
+                for (int ch = 0; ch < Math.Max(1, hint.Choices); ch++)
+                {
+                    var choices = hint.Choices > 1 ? new[] { ch } : null;
+                    double? s = ScoreState(g, p, need, action, choices, hint.Random ? Policy.Samples : 1);
+                    if (s == null) continue;
+                    int cost = g.CostOf(p, card);
+                    scored.Add(new Scored
+                    {
+                        Gain = s.Value - nothing + HintAdjust(g, p, action, card), Action = action, NeedsReserve = need, Choices = choices,
+                        Card = card, Cost = cost, ApAfter = pl.Ap + (need ? pl.Reserve : 0) - cost,
+                    });
+                    if (s >= WIN / 2) return scored;
+                }
+            }
+            return scored;
+        }
+
+        static Scored Best(List<Scored> scored)
+        {
+            Scored best = null;
+            foreach (var s in scored) if (best == null || s.Gain > best.Gain) best = s;
+            return best;
+        }
+
+        /// <summary>The network's opinion of the match once p played this, or nothing, and ended the turn. Sees everything: only for imagined matches.</summary>
+        protected static double After(Game g, int p, Scored play)
+        {
+            var sim = g.Clone(SeedFor(g, p, 77));
+            try
+            {
+                if (play != null)
+                {
+                    if (play.NeedsReserve) sim.Act(GameAction.Reserve);
+                    sim.Act(play.Action, play.Choices);
+                }
+                if (sim.Phase == "play" && sim.Active == p) sim.Act(GameAction.End);
+            }
+            catch (IllegalPlayException) { return double.NegativeInfinity; }
+            if (sim.Phase != "play") return sim.Winner == p ? 100 : sim.Winner == Game.DRAW ? 0 : -100;
+            return Net.BuiltIn.LogOdds(sim, sim.Active) * (sim.Active == p ? 1 : -1);
+        }
+
+        protected static Pick AsPick(Scored s) => new Pick { UseReserve = s.NeedsReserve, Action = s.Action, Choices = s.Choices };
+
+        public Pick Decide(Game g, int p) =>
+            Policy.ReservePolicy == "asap" && g.Players[p].Reserve > 0 ? new Pick { Action = GameAction.Reserve } : Choose(g, p);
+
+        protected virtual Pick Choose(Game g, int p)
+        {
+            var pl = g.Players[p];
+            known = Knowledge(g, p);
+            if (plan.Count > 0)                                   // a combo is under way: next piece, whatever it scores
+            {
+                string name = plan[0];
+                plan.RemoveAt(0);
+                var step = BestWayToPlay(g, p, name);
+                if (step != null) return step;
+                plan.Clear();
+            }
+            var finish = CurseFinish(g, p);
+            if (finish != null) return finish;
+            double nothing = ScoreState(g, p, false, null, null, 1).Value;
+            var scored = Score(g, p, Candidates(g, p), nothing);
+            foreach (var s in scored) if (s.Gain >= WIN / 2) return AsPick(s);
+            if (NetPick > 0)
+            {
+                Scored top = null;
+                double best0 = After(g, p, null);
+                foreach (var s in scored.OrderByDescending(s => s.Gain).Take(NetPick))
+                {
+                    double z = After(g, p, s);
+                    if (z > best0) { best0 = z; top = s; }
+                }
+                return top == null ? null : AsPick(top);
+            }
+            // a play that leaves AP for another good card is worth more than its own gain
+            var bestByCard = new List<Scored>();
+            foreach (var s in scored)
+            {
+                int i = bestByCard.FindIndex(x => x.Card.Uid == s.Card.Uid);
+                if (i < 0) bestByCard.Add(s);
+                else if (s.Gain > bestByCard[i].Gain) bestByCard[i] = s;
+            }
+            foreach (var s in scored)
+            {
+                double follow = 0.0;
+                int spare = !s.NeedsReserve && Policy.ReservePolicy == "smart" ? pl.Reserve : 0;
+                foreach (var t in bestByCard)
+                {
+                    if (t.Card.Uid == s.Card.Uid || t.Gain <= 0) continue;
+                    if (t.Cost <= s.ApAfter) follow = Math.Max(follow, t.Gain);
+                    else if (t.Cost <= s.ApAfter + spare) follow = Math.Max(follow, t.Gain - (t.NeedsReserve ? 0 : spare));
+                }
+                s.Total = s.Gain + 0.8 * follow;
+            }
+            var ranked = scored;
+            if (Policy.Depth2 > 0 && scored.Count > 1)
+            {
+                // the best few plays, one per card: what is the best card to play right after?
+                ranked = scored.OrderByDescending(s => s.Total).ToList();
+                var seen = new HashSet<int>();
+                foreach (var s in ranked)
+                {
+                    if (!seen.Add(s.Card.Uid)) continue;
+                    if (seen.Count > Policy.Depth2) break;
+                    double? next = FollowUp(g, p, s);
+                    if (next != null) s.Total = s.Gain + Math.Max(0.0, next.Value);
+                }
+            }
+            Scored best = null;
+            foreach (var s in ranked) if (best == null || s.Total > best.Total) best = s;
+            OnDecision?.Invoke(g, scored.OrderByDescending(s => s.Total).ToList());
+            double total = best?.Total ?? 0.0;
+            if (best != null && best.Gain < Policy.MinGain)
+            {
+                best = Best(scored);
+                total = best.Gain;
+                if (best.Gain < Policy.MinGain) best = null;
+            }
+            var combo = BestCombo(g, p, nothing);
+            if (combo.Played != null && combo.Gain >= Policy.MinGain && (best == null || combo.Gain > total))
+            {
+                plan = combo.Played;
+                return Choose(g, p);
+            }
+            return best == null ? null : AsPick(best);
+        }
+
+        /// <summary>The Curses in hand can destroy, this turn, the Dofus that wins the match: play them on it.
+        /// It must be known real, or real with odds of 1 in 2 or better.</summary>
+        Pick CurseFinish(Game g, int p)
+        {
+            var pl = g.Players[p];
+            int o = 1 - p;
+            var en = g.Dofus[o];
+            if (en.Count(d => d.Destroyed && d.Real) != 1 || g.DofusInvulnerable[o] >= g.TurnId) return null;
+            var curses = Enumerable.Range(0, pl.Hand.Count).Where(i => pl.Hand[i].Def.Tags.Contains("curse")).ToList();
+            if (curses.Count == 0) return null;
+            int cost = g.CostOf(p, pl.Hand[curses[0]]), budget = pl.Ap + pl.Reserve;
+            int shots = cost == 0 ? curses.Count : Math.Min(curses.Count, budget / cost);
+            int hidden = en.Count(d => !d.Destroyed && !d.Revealed);
+            double oddsHidden = hidden > 0 ? Math.Min(1.0, Math.Max(0.0, (3 - en.Count(d => d.Real && (d.Revealed || d.Destroyed))) / (double)hidden)) : 0.0;
+            int row = -1;
+            double bestOdds = 0;
+            for (int r = 0; r < ROWS; r++)
+            {
+                if (en[r].Destroyed || en[r].Life > shots) continue;
+                double odds = en[r].Revealed ? (en[r].Real ? 1.0 : 0.0) : oddsHidden;
+                if (odds < 0.5) continue;
+                if (row < 0 || odds > bestOdds || odds == bestOdds && en[r].Life < en[row].Life) { row = r; bestOdds = odds; }
+            }
+            if (row < 0) return null;
+            var action = GameAction.Play(curses[0], default, Target.Dofus(o, row));
+            if (!(pl.Ap < cost && cost <= budget) && !g.LegalActions().Contains(action)) return null;
+            return new Pick { UseReserve = pl.Ap < cost, Action = action };
+        }
+
+        /// <summary>The gain of the best single play after s.</summary>
+        double? FollowUp(Game g, int p, Scored s)
+        {
+            var sim = g.Clone(SeedFor(g, p, 11));
+            try
+            {
+                if (s.NeedsReserve) sim.Act(GameAction.Reserve);
+                sim.Act(s.Action, s.Choices);
+            }
+            catch (IllegalPlayException) { return null; }
+            if (sim.Phase != "play" || sim.Active != p) return 0.0;
+            double nothing = ScoreState(sim, p, false, null, null, 1).Value;
+            return Best(Score(sim, p, Candidates(sim, p), nothing))?.Gain ?? 0.0;
+        }
+
+        // ---- combos --------------------------------------------------------------------------
+
+        /// <summary>The best way to play the card `name` now, even at a loss.</summary>
+        Pick BestWayToPlay(Game g, int p, string name)
+        {
+            var plays = Candidates(g, p, name);
+            if (plays.Count == 0) return null;
+            var best = Best(Score(g, p, plays, ScoreState(g, p, false, null, null, 1).Value));
+            return best == null ? null : AsPick(best);
+        }
+
+        bool Late(Game g, int p) => g.Round >= Policy.ComboDeadline || g.Players[p].Hand.Count > Policy.HandCap;
+
+        (double Gain, List<string> Played) BestCombo(Game g, int p, double nothing)
+        {
+            var seen = new HashSet<string>();
+            (double Gain, List<string> Played) best = (0, null);
+            foreach (var card in g.Players[p].Hand)
+                foreach (var combo in (card.Def.Hint.Combo ?? new string[0][]).Concat(card.Def.Hint.Sequences ?? new string[0][]))
+                {
+                    if (!seen.Add(string.Join("|", combo))) continue;
+                    var sim = g.Clone(SeedFor(g, p, 7));
+                    var played = new List<string>();
+                    bool complete = true;
+                    double hold = 0.0;
+                    foreach (var name in combo)
+                    {
+                        if (!sim.Players[p].Hand.Any(h => h.Name == name))
+                        {
+                            // a piece on the board counts as done only before the first piece played
+                            if (played.Count > 0 || !sim.Allies(p).Any(m => m.Card == name)) complete = false;
+                            continue;
+                        }
+                        var d = Registry.Get(name);
+                        var step = EnoughMinions(sim, p, d) ? BestWayToPlay(sim, p, name) : null;
+                        if (step == null) { complete = false; continue; }
+                        try
+                        {
+                            if (step.UseReserve) sim.Act(GameAction.Reserve);
+                            sim.Act(step.Action, step.Choices);
+                        }
+                        catch (IllegalPlayException) { complete = false; continue; }
+                        played.Add(name);
+                        // the Hold of a card that waits for its combo is the price of playing it ALONE
+                        hold += (d.Hint.Combo != null ? 0.0 : d.Hint.Hold) - (50 - d.Hint.Order) * 0.03;
+                        if (sim.Phase != "play") break;
+                    }
+                    if (played.Count < 2 || Policy.ComboPatience == "full" && !complete && !Late(g, p)) continue;
+                    PlayOut(sim, p);
+                    double gain = Evaluate(sim, p, Policy, known) - nothing - hold;
+                    if (best.Played == null || gain > best.Gain) best = (gain, played);
+                }
+            return best;
+        }
+
+        // ---- candidates ----------------------------------------------------------------------
+
+        /// <summary>The plays worth a look-ahead. only: every way to play that card, whatever the rules that
+        /// hold cards back.</summary>
+        protected List<(GameAction, bool)> Candidates(Game g, int p, string only = null)
+        {
+            var pl = g.Players[p];
+            var plays = new List<(GameAction, bool)>();
+            var focus = FocusRows(g, p, Policy.FocusRows);
+            foreach (var group in g.LegalActions(Policy.ReservePolicy == "smart" && pl.Reserve > 0).Where(a => a.Kind == ActionKind.Play).GroupBy(a => a.Hand))
+            {
+                var card = g.CardOf(p, group.First());
+                var d = card.Def;
+                if (only != null ? card.Name != only : !Allowed(g, p, card)) continue;
+                bool need = g.CostOf(p, card) > pl.Ap;
+                if (!d.IsMinion)
+                {
+                    var acts = group.ToList();
+                    if (only == null && d.Hint.Pointless != null && pl.Hand.Count < Policy.HandCap) acts.RemoveAll(a => d.Hint.Pointless(g, p, a));
+                    plays.AddRange(TopTargets(g, p, d, acts, Policy.MaxTargets + 4).Select(a => (a, need)));
+                    continue;
+                }
+                var cells = group.GroupBy(a => a.Cell).ToDictionary(x => x.Key, x => x.ToList());
+                var ranked = group.Select(a => a.Cell).Distinct().OrderByDescending(c => CellPrior(g, p, d, c, focus)).ToList();
+                var chosen = new List<Cell>();
+                foreach (var c in ranked)                         // one cell per row first
+                    if (chosen.Count < Policy.MaxCells && !chosen.Any(x => x.Row == c.Row)) chosen.Add(c);
+                foreach (var c in ranked)
+                    if (chosen.Count < Policy.MaxCells && !chosen.Contains(c)) chosen.Add(c);
+                foreach (var c in chosen)
+                    plays.AddRange(TopTargets(g, p, d, cells[c], Policy.MaxTargets).Select(a => (a, need)));
+            }
+            return plays;
+        }
+
+        static Aim Resolve(Game g, Target t) => t.Kind == 'm' ? new Aim(g.MinionByUid(t.A)) : new Aim(t);
+
+        static List<GameAction> TopTargets(Game g, int p, CardDef d, List<GameAction> acts, int limit)
+        {
+            if (acts.Count <= limit) return acts;
+            var value = d.Hint.TargetValue;
+            if (value == null && d.Puts) return SpreadCells(g, p, d, acts, limit);
+            double Prior(GameAction a)
+            {
+                var t = Resolve(g, a.Target);
+                double s = value == null ? 0.0 : value(g, p, t);
+                if (t.Minion != null) s += g.AttackOf(t.Minion) + 0.5 * (t.Minion.Life + t.Minion.Armor) + (t.Minion.Owner != p ? 0.2 : 0.0);
+                else if (t.Target.Kind == 'd') s += 5 - g.Dofus[t.Target.A][t.Target.B].Life;
+                return s;
+            }
+            return acts.OrderByDescending(Prior).Take(limit).ToList();
+        }
+
+        /// <summary>Of the many cells a card may point at, some of every sort: what matters is who will walk over them. First
+        /// those that an own minion crosses on its next walk (the nearest to it, and the card's own minion before the others),
+        /// then those nobody crosses, those an enemy crosses, and the rest; of each sort one in every row, then more.</summary>
+        static List<GameAction> SpreadCells(Game g, int p, CardDef d, List<GameAction> acts, int limit)
+        {
+            int home = Game.DofusCol(p), dir = p == 0 ? 1 : -1;
+            (int Sort, int Far) Of(GameAction a)
+            {
+                int col = a.Target.A, row = a.Target.B, own = 99, enemy = 99, ownLater = 99;
+                if (d.IsMinion && a.Cell.Row == row && (col - a.Cell.Col) * dir is int to && to > 0) { if (to <= d.Mp) return (0, to); ownLater = to; }
+                foreach (var m in g.Minions)
+                {
+                    if (m.Row != row) continue;
+                    int step = (col - m.Col) * (m.Owner == p ? dir : -dir), mp = g.MpOf(m);
+                    if (step <= 0 || mp == 0) continue;
+                    if (m.Owner != p) { if (step <= mp) enemy = Math.Min(enemy, step); }
+                    else if (step <= mp) own = Math.Min(own, step);
+                    else ownLater = Math.Min(ownLater, step);
+                }
+                return own < 99 ? (1, own) : ownLater < 99 ? (4, ownLater) : enemy < 99 ? (3, enemy) : (2, Math.Abs(col - home));
+            }
+            return acts.Select(a => (Act: a, Of: Of(a))).GroupBy(x => (x.Of.Sort, x.Act.Target.B))
+                .SelectMany(s => s.OrderBy(x => x.Of.Far).Select((x, i) => (x.Act, x.Of.Sort, Nth: i)))
+                .OrderBy(x => x.Nth).ThenBy(x => x.Sort).Take(limit).Select(x => x.Act).ToList();
+        }
+
+        /// <summary>A cheap guess of how good a cell is for a new minion: it only ranks the cells.</summary>
+        static double CellPrior(Game g, int p, CardDef d, Cell cell, List<int> focus)
+        {
+            int c = cell.Col, r = cell.Row, o = 1 - p, home = Game.DofusCol(p);
+            double s = 0.0;
+            if (c == Game.SummonCol(p) && g.Prisms[p][r]) s += Game.PRISM_ROWS[r] == "AP" ? 2.0 : Game.PRISM_ROWS[r] == "Deck" ? 2.2 : 1.6;
+            var row = g.RowMinions(r);
+            var mine = row.Where(m => m.Owner == p).ToList();
+            Dofus my = g.Dofus[p][r], en = g.Dofus[o][r];
+            bool wall = d.Mp == 0;
+            // the enemy minions this cell would stand in front of
+            var ahead = row.Where(m => m.Owner == o && Math.Abs(m.Col - home) > Math.Abs(c - home)).ToList();
+            if (ahead.Count > 0)
+            {
+                var front = ahead.OrderBy(m => Math.Abs(m.Col - home)).First();
+                bool blocked = mine.Any(m => Math.Abs(m.Col - home) < Math.Abs(front.Col - home));
+                int fa = g.AttackOf(front), fl = front.Life + front.Armor;
+                if (!blocked && !my.Destroyed) s += Math.Min(fa * (my.Real ? 1.5 : 0.7), 8.0) * (wall ? 1.0 : 0.8);
+                if (d.Life > fa) s += 1.0;
+                if (d.Attack >= fl) s += 1.0;
+                if (fa >= d.Life && d.Attack < fl) s -= 1.5;      // it would die for nothing
+            }
+            else if (en.Destroyed) s -= 3.0;
+            else if (!wall) s += d.Attack * 0.5 * (focus.Contains(r) ? 1.6 : 1.0) + (5 - en.Life) * 0.3;
+            else s -= 1.0;
+            s -= 0.6 * mine.Count;
+            int forward = Math.Abs(c - Game.SummonCol(p));
+            return s + (wall ? forward == 2 ? 0.8 : forward == 1 ? 0.4 : forward == 3 ? 0.0 : -0.2 : 0.3 * forward);
+        }
+
+        // ---- hints ---------------------------------------------------------------------------
+
+        static bool EnoughMinions(Game g, int p, CardDef d) =>
+            (d.Hint.NeedsAllies == 0 || g.Allies(p).Count >= d.Hint.NeedsAllies) && (d.Hint.NeedsEnemies == 0 || g.Enemies(p).Count >= d.Hint.NeedsEnemies)
+            && !(d.Hint.NeedsRoom && g.Players[1 - p].Hand.Count >= Game.HAND_LIMIT);
+
+        /// <summary>May this card be played alone now?</summary>
+        bool Allowed(Game g, int p, Card card)
+        {
+            var d = card.Def;
+            if (!EnoughMinions(g, p, d)) return false;
+            if (d.Tags.Contains("curse") && Policy.CursePolicy == "hold" && !CurseLethal(g, p, card)) return g.Players[p].Hand.Count >= 10;
+            if (d.Hint.Combo == null || Policy.ComboPatience == "none" || Late(g, p)) return true;
+            // only as the LAST piece of a combo whose earlier pieces are on the board
+            var there = new HashSet<string>(g.Allies(p).Select(m => m.Card));
+            return d.Hint.Combo.Any(c => c.Length > 0 && c[c.Length - 1] == card.Name && c.Take(c.Length - 1).All(there.Contains));
+        }
+
+        static bool CurseLethal(Game g, int p, Card card)
+        {
+            var pl = g.Players[p];
+            int shots = Math.Min(pl.Hand.Count(c => c.Def.Tags.Contains("curse")), (pl.Ap + pl.Reserve) / Math.Max(1, g.CostOf(p, card)));
+            return g.Dofus[1 - p].Any(d => !d.Destroyed && d.Life <= shots);
+        }
+
+        double HintAdjust(Game g, int p, GameAction action, Card card)
+        {
+            var d = card.Def;
+            var hint = d.Hint;
+            bool curse = d.Tags.Contains("curse");
+            double adj = (50 - hint.Order) * 0.03;
+            if (Policy.ComboPatience != "none") adj -= hint.Hold;
+            if (curse && Policy.CursePolicy == "asap") adj += 6.0;
+            else if (curse && CurseLethal(g, p, card)) adj += 5.0;
+            if (!d.IsMinion && !curse && action.Target.Kind == 'm')
+            {
+                var t = g.MinionByUid(action.Target.A);
+                if (t != null && t.Owner != p)
+                {
+                    // a costly spell on a small minion is a waste
+                    double worth = g.AttackOf(t) + 0.5 * (t.Life + t.Armor) + (g.MpOf(t) > 3 ? 1.0 : 0.0);
+                    adj -= 0.7 * Math.Max(0.0, g.CostOf(p, card) - worth / 1.4);
+                }
+            }
+            if (hint.Value != null) adj += hint.Value(g, p, action);
+            if (hint.TargetValue != null) adj += hint.TargetValue(g, p, Resolve(g, action.Target));
+            return adj;
+        }
+    }
+}

@@ -49,7 +49,7 @@ namespace KrosPlus
                 var go = new GameObject("KrosPlus");
                 UnityEngine.Object.DontDestroyOnLoad(go);
                 go.AddComponent<Overlay>();
-                go.AddComponent<ReplayUI>();
+                go.AddComponent<ReplayUI>(); go.AddComponent<OfflineUI>();
                 Debug.Log("[KrosPlus] loaded");
             }
             catch (Exception e)
