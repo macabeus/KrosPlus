@@ -173,7 +173,7 @@ namespace KrosPlus.Sim.Cards
                 new CardDef("Comen Goe", 2, 3, 3) { God = "Ecaflip", Tags = { "ecaflip" }, Rarity = "rare", OnDeath = ComenGoeDeath, Rests = true },
                 new CardDef("Will Skass", 2, 2, 1)
                 { God = "Ecaflip", Tags = { "ecaflip" }, Rarity = "uncommon", OnPlay = WillSkass, Hint = new Hint { Order = 85, Value = WillSkassValue } },
-                new CardDef("Alibert", 3, 2, 4) { Rarity = "infinite", OnPlay = Alibert, Hint = new Hint { Order = 30 } },
+                new CardDef("Alibert#3", 3, 2, 4) { Rarity = "infinite", OnPlay = Alibert, Hint = new Hint { Order = 30 } },
                 new CardDef("Bow Meow Post", 3, 1, 5, 0)
                 { Keywords = { "wall" }, God = "Ecaflip", Tags = { "ecaflip" }, Rarity = "uncommon", OnDamage = PostDamage, Hint = new Hint { Mulligan = "keep" } },
                 new CardDef("Jiji", 3, 1, 3) { Rarity = "krosmic", OnEndOfTurn = JijiEndOfTurn },
@@ -216,7 +216,7 @@ namespace KrosPlus.Sim.Cards
             "Bulb Hut: after the allied walk (the turn it is played too) a Baby Puddly appears on the cell above and on the cell below, on its column, when free; then it takes 1 damage (@damage@ read as 1: 3 life, 2, 1, gone in every log).",
             "Ecaflip Die: enemy minions only (every logged play is on an enemy minion; the text names no target, so Dofus and allied minions may be legal in the game). On 3 or less the card goes back to the hand instead of the discard pile.",
             "Bow Meow Die: 1d6 Black Bow Meow cards; those that do not fit in the hand are lost.",
-            "Alibert: the Bamboo Milk version (cards.json id 221), as played in the logs.",
+            "Alibert#3: the Bamboo Milk version (cards.json id 221), as played in the logs.",
         };
     }
 }

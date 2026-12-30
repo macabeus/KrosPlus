@@ -11,7 +11,7 @@ using KrosPlus.Sim.Live;
 // not cause the next.
 public sealed partial class SimCheck
 {
-    const string UNKNOWN = "Comen Goe#2452";             // stands for a card nobody ever saw; the number keeps it apart from the real one
+    const string UNKNOWN = "Comen Goe@2452";             // stands for a card nobody ever saw; the number keeps it apart from the real one
     const int HAND = 1, DECK = 2, GRAVE = 3, BOARD = 7;
 
     // ---- what the events tell ----------------------------------------------------------------------
@@ -242,7 +242,7 @@ public sealed partial class SimCheck
     }
 
     // Cards after which "your turn ends".
-    static bool EndsTurn(string card) => card is "Hour of Glory" or "Time Theft" ? false : ends.Contains(card.Split('#')[0]);
+    static bool EndsTurn(string card) => card is "Hour of Glory" or "Time Theft" ? false : ends.Contains(Registry.Plain(card));
     static readonly HashSet<string> ends = new() { "Quiver" };
 
     static Place? PlaceOf(JsonElement e, string k) => !e.TryGetProperty(k, out var l) || l.ValueKind != JsonValueKind.Object ? null : new Place
@@ -379,7 +379,7 @@ public sealed partial class SimCheck
         {
             var s = g.MinionAt(m.Col, m.Row);
             string who = Show(m.Card, m.Owner, m.Col, m.Row);
-            if (s == null || s.Card.Split('#')[0].Replace(" Token", "") != m.Card.Split('#')[0] || s.Owner != m.Owner) { bad.Add($"{who} recorded, simulated {(s == null ? "nothing" : Show(s.Card, s.Owner, s.Col, s.Row))}"); bad.Add(""); continue; }
+            if (s == null || Registry.Plain(s.Card).Replace(" Token", "") != Registry.Plain(m.Card) || s.Owner != m.Owner) { bad.Add($"{who} recorded, simulated {(s == null ? "nothing" : Show(s.Card, s.Owner, s.Col, s.Row))}"); bad.Add(""); continue; }
             void Same(string what, int recorded, int simulated) { if (recorded != simulated) bad.Add($"{who} {what}: recorded {recorded}, simulated {simulated}"); }
             if (!rec.Over) Same("attack", m.Attack, g.AttackOf(s));          // once it is decided nothing tells what auras take back
             Same("life", m.Life, s.Life);
@@ -409,9 +409,9 @@ public sealed partial class SimCheck
             else
             {
                 // the cards new to the hand, where the recording names them
-                var made = pl.Hand.Where(c => !rec.Hand[p].Contains(c.Uid)).Select(c => c.Name.Split('#')[0]).ToList();
+                var made = pl.Hand.Where(c => !rec.Hand[p].Contains(c.Uid)).Select(c => Registry.Plain(c.Name)).ToList();
                 foreach (int inst in rec.Hand[p].Where(i => pl.Hand.All(c => c.Uid != i)))
-                    if (NameOf(inst) is var n && n != UNKNOWN && pl.Hand.All(c => c.Name != UNKNOWN || rec.Hand[p].Contains(c.Uid)) && !made.Remove(n.Split('#')[0])) bad.Add($"P{p} hand: recorded {n}, simulated {string.Join(", ", pl.Hand.Where(c => !rec.Hand[p].Contains(c.Uid)))}");
+                    if (NameOf(inst) is var n && n != UNKNOWN && pl.Hand.All(c => c.Name != UNKNOWN || rec.Hand[p].Contains(c.Uid)) && !made.Remove(Registry.Plain(n))) bad.Add($"P{p} hand: recorded {n}, simulated {string.Join(", ", pl.Hand.Where(c => !rec.Hand[p].Contains(c.Uid)))}");
             }
             if (rec.Deck[p].Count != pl.Deck.Count) bad.Add($"P{p} deck: recorded {rec.Deck[p].Count}, simulated {pl.Deck.Count}");
             int grave = rec.Grave[p].Count, mine = pl.Discard.Count(n => !g.Def(n).Token);
@@ -514,10 +514,10 @@ public sealed partial class SimCheck
             catch (Exception e) { broken.Add($"match {id}: {e.GetType().Name} {e.Message} {e.StackTrace?.Split('\n')[0]}"); return null!; }
         });
         int steps = done.Sum(d => d.Played.Count);
-        var all = done.SelectMany(d => d.Differences).Where(d => only == null || d.Card.Split('#')[0] == only.Split('#')[0]).ToList();
+        var all = done.SelectMany(d => d.Differences).Where(d => only == null || Registry.Plain(d.Card) == Registry.Plain(only)).ToList();
         var times = done.SelectMany(d => d.Played).GroupBy(n => n).ToDictionary(g => g.Key, g => g.Count());
         Console.WriteLine($"{done.Count} matches, {steps} plays and ends of turn: {steps - done.Sum(d => d.Differences.Count)} come out as recorded ({100.0 * (steps - done.Sum(d => d.Differences.Count)) / Math.Max(1, steps):0.0}%)");
-        var told = done.SelectMany(d => d.Messages).Where(d => only == null || d.Card.Split('#')[0] == only.Split('#')[0]).ToList();
+        var told = done.SelectMany(d => d.Messages).Where(d => only == null || Registry.Plain(d.Card) == Registry.Plain(only)).ToList();
         int compared = done.Sum(d => d.MessageSteps), other = done.Sum(d => d.Messages.Select(m => m.Seq).Distinct().Count());
         Console.WriteLine($"{compared} of them told to the game: {compared - other} with the messages of the server ({100.0 * (compared - other) / Math.Max(1, compared):0.0}%)");
         Console.WriteLine($"{done.Sum(d => d.CostsCompared)} costs in the player's hand compared: {told.Count(t => t.Kind == "cost shown")} times one went wrong");

@@ -842,7 +842,7 @@ namespace KrosPlus.Sim.Cards
 
         static void GrougaLeaves(Game game, Minion me)
         {
-            if (!game.Allies(me.Owner).Any(o => o.Card == "Grougaloragran" && o.Alive)) game.DofusInvulnerable[me.Owner] = -1;
+            if (!game.Allies(me.Owner).Any(o => o.Card == "Grougaloragran#3" && o.Alive)) game.DofusInvulnerable[me.Owner] = -1;
         }
 
         static List<Target> MajorArachneeTargets(Game game, int player)
@@ -933,7 +933,7 @@ namespace KrosPlus.Sim.Cards
 
         static bool At3OrLess(Game game, int player, Minion m) => game.AttackOf(m) <= 3;
 
-        // Marline#31, the 4 AP version (m48 t14): she and the enemy minion trade cells and sides (raw events: both
+        // Marline#2, the 4 AP version (m48 t14): she and the enemy minion trade cells and sides (raw events: both
         // TELEPORT, then 'changes side'); the minion taken does not walk that turn.
         static void MarlineSwap(Game game, PlayCtx ctx)
         {
@@ -1464,12 +1464,12 @@ namespace KrosPlus.Sim.Cards
                 new CardDef("Pocket Watch Maker", 5, 4, 4) { Keywords = { "necro" }, Tags = { "xelor" }, God = "Xelor", OnDeath = PocketWatchDeath },
                 new CardDef("Eternity", 2) { Tags = { "xelor" }, God = "Xelor", OnPlay = Eternity },
                 new CardDef("Noxine", 2, 1, 2) { OnPlay = Noxine },
-                new CardDef("Grougaloragran", 9, 6, 6) { OnPlay = GrougaPlay, OnEndOfTurn = GrougaEot, OnLeave = GrougaLeaves },
-                new CardDef("Ush", 3, 4, 3) { TargetsFrom = DestroyedDofus, TargetRequired = false, OnPlay = Ush },
+                new CardDef("Grougaloragran#3", 9, 6, 6) { OnPlay = GrougaPlay, OnEndOfTurn = GrougaEot, OnLeave = GrougaLeaves },
+                new CardDef("Ush#1", 3, 4, 3) { TargetsFrom = DestroyedDofus, TargetRequired = false, OnPlay = Ush },
                 new CardDef("Major Arachnee", 6, 4, 5) { TargetsFrom = MajorArachneeTargets, OnPlay = ReturnTarget },
                 new CardDef("Necronomigore", 5) { Token = true, Target = "ally_dofus", OnPlay = Necronomigore, OnDofusEndOfTurn = NecronomigoreEot,
                     Hint = new Hint { Value = (g, p, a) => 6, TargetValue = (g, p, t) => t.Target.Kind == 'd' ? g.Dofus[t.Target.A][t.Target.B].Life : 0 } },
-                new CardDef("Jahash", 5, 4, 4) { OnPlay = Jahash },
+                new CardDef("Jahash#1", 5, 4, 4) { OnPlay = Jahash },
                 new CardDef("Bat", 2, 2, 2) { Tags = { "ghoul", "horde" } },
                 new CardDef("Beefy Bat", 6, 2, 6) { Rarity = "uncommon", Tags = { "ghoul", "horde" }, OnPlay = BeefyBat },
                 new CardDef("Ghourmand", 4, 2, 3) { Tags = { "ghoul", "horde" }, OnPlay = Ghourmand },
@@ -1481,7 +1481,7 @@ namespace KrosPlus.Sim.Cards
                 new CardDef("Boowolf", 5, 4, 4) { Rarity = "uncommon", OnKill = BoowolfKill("Alpha Boowolf") },
                 new CardDef("Lard Devil", 4, 3, 3) { Tags = { "vigilante" }, OnPlay = LardDevil },
                 new CardDef("Shadow", 6, 4, 5) { Tags = { "vigilante" }, Target = "minion", OnPlay = Shadow },
-                new CardDef("Kriss Krass", 6, 5, 7) { Rarity = "infinite", OnPlay = KrissKrass, CostAura = KrissCost },
+                new CardDef("Kriss Krass#3", 6, 5, 7) { Rarity = "infinite", OnPlay = KrissKrass, CostAura = KrissCost },
                 new CardDef("Gobbowl Ball", 2) { Token = true, OnPlay = Gobbowl, Turns = 2, OnTimeUp = GobbowlTimeUp },
                 new CardDef("Sambalinette", 2, 2, 2) { Resistance = 1, Tags = { "enutrof" }, God = "Enutrof" },
                 new CardDef("Canne Jalman", 4, 5, 5, 2) { Tags = { "enutrof" }, God = "Enutrof", Rarity = "uncommon", SelfAura = CanneAura },
@@ -1519,13 +1519,13 @@ namespace KrosPlus.Sim.Cards
                 new CardDef("Big-Locked Chest", 3, 3, 2) { Resistance = 1, OnDeath = ChestDeath },
                 new CardDef("Snoofle", 3, 3, 3) { TargetsFrom = LootCells, TargetRequired = false, OnPlay = Snoofle },
                 new CardDef("Black Tiwabbit", 1, 1, 1) { Target = "enemy", OnPlay = Dmg(1, "Black Tiwabbit") },
-                new CardDef("Bump", 6, 4, 4)
+                new CardDef("Bump#3", 6, 4, 4)
                 { Keywords = { "rallying" }, Rarity = "infinite", Tags = { "forgotten", "glyph_armor" }, OnPlay = Rallying(Bump), Hint = new Hint { NeedsAllies = 2, Order = 70 } },
-                new CardDef("Alibert#53", 3, 2, 4) { Rarity = "infinite", OnPlay = Alibert },
-                new CardDef("Nox", 5, 3, 5) { Rarity = "infinite", OnDeath = NoxDeath },
+                new CardDef("Alibert#2", 3, 2, 4) { Rarity = "infinite", OnPlay = Alibert },
+                new CardDef("Nox#2", 5, 3, 5) { Rarity = "infinite", OnDeath = NoxDeath },
                 new CardDef("Skidmonk", 6, 4, 5, 2) { Aura = SkidmonkAura },
                 new CardDef("Psychopath Maskemane", 6, 3, 4) { Rarity = "infinite", OnPlay = Maskemane, Hint = new Hint { Value = MaskemaneValue } },
-                new CardDef("Arpagone#747", 9, 8, 8) { Rarity = "infinite", DynamicCost = ArpagoneCost },
+                new CardDef("Arpagone#3", 9, 8, 8) { Rarity = "infinite", DynamicCost = ArpagoneCost },
                 new CardDef("Wobot 02", 7, 5, 4, 2) { Rarity = "rare", OnDeath = WobotDeath },
                 new CardDef("Wabbit", 3, 3, 4),
                 new CardDef("Wild Gobball", 4, 5, 4),
@@ -1541,11 +1541,11 @@ namespace KrosPlus.Sim.Cards
                 new CardDef("Chafer Archer", 2, 2, 1)
                 { Range = 2, Keywords = { "pile_of_bones" }, Tags = { "chafer" }, TargetsFrom = OwnHalfTargets, Puts = true, OnPlay = ChaferArcher },
                 new CardDef("Ghoul", 4, 2, 2) { Rarity = "uncommon", Tags = { "ghoul", "horde" }, OnPlay = Ghoul },
-                new CardDef("Nox#285", 9, 5, 7) { Rarity = "infinite", CostAura = Nox9Cost },
-                new CardDef("Marline#31", 4, 2, 3) { Rarity = "infinite", Target = "enemy", TargetFilter = At3OrLess, OnPlay = MarlineSwap },
-                new CardDef("Adamai#61", 8, 5, 5) { Rarity = "infinite", Tags = { "tofu_brotherhood" }, Target = "minion", OnPlay = ReturnTarget },
-                new CardDef("Kriss Krass#490", 4, 3, 5) { Rarity = "infinite", OnPlay = KrissKrass, CostAura = KrissCost },
-                new CardDef("Kriss Krass#879", 5, 4, 6) { Rarity = "infinite", OnPlay = KrissKrass, CostAura = KrissCost },
+                new CardDef("Nox#3", 9, 5, 7) { Rarity = "infinite", CostAura = Nox9Cost },
+                new CardDef("Marline#2", 4, 2, 3) { Rarity = "infinite", Target = "enemy", TargetFilter = At3OrLess, OnPlay = MarlineSwap },
+                new CardDef("Adamai#3", 8, 5, 5) { Rarity = "infinite", Tags = { "tofu_brotherhood" }, Target = "minion", OnPlay = ReturnTarget },
+                new CardDef("Kriss Krass#1", 4, 3, 5) { Rarity = "infinite", OnPlay = KrissKrass, CostAura = KrissCost },
+                new CardDef("Kriss Krass#2", 5, 4, 6) { Rarity = "infinite", OnPlay = KrissKrass, CostAura = KrissCost },
             });
             set.Objects["Glyph"] = GlyphEnter;
             set.Objects["Loot"] = LootEnter;
@@ -1568,8 +1568,8 @@ namespace KrosPlus.Sim.Cards
             "Crail: each allied Glyph deals 2 damage to the enemy minions of its row, the newest Glyph first; two Glyphs on a row hit it twice.",
             "Hardened Hero: +1 AR for each hit on another allied minion, also a hit that only used armor (m15 t12, t13); not for a hit on himself (m15 t12).",
             "Byron Llyoung: +1 AT per minion in play, of either side and himself included, that has AR or a shield, counted after his rally move (m40 t8: +2 with Igor Tex and himself).",
-            "Bump: the 6 AP version, +2 AR to all other allied minions, RALLYING (this file's definition is the one registered; it carries the 'forgotten' family tag).",
-            "Versions: 'Alibert#53' (adds a Frying Pan; matches 15, 23, 33), 'Arpagone#747' (9 AP 8/8, m36), 'Poo#669' (4 AP 4/3, m20), 'Nox#285' (9 AP 5/7, m29) and 'Amalia#351' (3 AP 3/3 with an Inflatable Doll, m23) are the versions these opponents played; the plain names are the versions registered by the files loaded earlier.",
+            "Bump#3: the 6 AP version, +2 AR to all other allied minions, RALLYING (this file's definition is the one registered; it carries the 'forgotten' family tag).",
+            "Versions: 'Alibert#2' (adds a Frying Pan; matches 15, 23, 33), 'Arpagone#3' (9 AP 8/8, m36), 'Poo#2' (4 AP 4/3, m20), 'Nox#3' (9 AP 5/7, m29) and 'Amalia#1' (3 AP 3/3 with an Inflatable Doll, m23) are the versions these opponents played; the plain names are the versions registered by the files loaded earlier.",
             "Sinistro: a spell played on an allied Dofus (m25 t4, m29 t9, m36 t10, t12); it stays on it (game.attach_to_dofus). At the end of each turn of its owner, before the END OF TURN effects, it deals 1 damage to the enemy minion of its row that is closest to it (allied minions do not block: m36 t12), or to the enemy Dofus of the row when there is none. It goes as soon as its Dofus has taken damage (m29 t9, m32 t7, m36 t10): the simulator notices that at the next end of turn, when it would shoot. Nothing can target it.",
             "Ayt Diod: the player chooses the allied Dofus (raw events of m32 t6, m36 t6).",
             "Damage cards whose text only says 'Inflicts N damage' (Hand, Temporal Burn, Temporal Dust, Desynchronization, Frying Pan, Shovel, Instantina, Black Wabbit, Black Tiwabbit) target enemy minions only: in the logs none of them was ever aimed at a Dofus.",
@@ -1579,7 +1579,7 @@ namespace KrosPlus.Sim.Cards
             "Teleportation: the target is a minion that stands on the caster's half; the cell it goes to is a second choice (game.choose) among the free cells of that half. Its default is the next row on the same column (the one recorded play, m23 t16: 8,2 -> 8,3), else the row before, else a random cell.",
             "Devotion: the Mummy keeps the 'arrived' state of the minion it replaces, so it walks the same turn when the victim had arrived earlier (seen in matches 25, 29, 36).",
             "Quartz, Corum: the Mummy appears on the cell where they died.",
-            "Nox: the 5 AP version (DEATH: damage to enemy minions equal to the reserve, which is spent). 'Nox#285' is the 9 AP 5/7 one of m29: its owner's minion cards cost 4 AP.",
+            "Nox#2: the 5 AP version (DEATH: damage to enemy minions equal to the reserve, which is spent). 'Nox#3' is the 9 AP 5/7 one of m29: its owner's minion cards cost 4 AP.",
             "Master Teller: 'outnumbered' means fewer allied minions than enemy minions, counted with Master Teller on the board.",
             "Patek Tag: the player chooses the prism, on either summoning column (m29 t3: the opponent's Curse prism).",
             "Instantina: 2 damage, or 5 with 5 AP or more in the reserve.",
@@ -1597,16 +1597,16 @@ namespace KrosPlus.Sim.Cards
             "Sambalinette, Big-Locked Chest: RESISTANCE 1 (match 20: 4 attack did 3).",
             "Big-Locked Chest and Snoofle were NOT seen in the recordings: they fill the Enutrof deck, which had only 16 different cards in the one recorded match. Chest: the Loot goes on its owner's summoning-column cell of the row when that cell has no minion and no object. Snoofle: picks up a random allied Loot from the board.",
             "Enutrof cards of matches 46 to 123. Shovel Kiss: 3 damage (m46 t7, m107 t6). Shovel Shaker: 3 damage to the enemy minions of the row of the chosen cell, then an allied Loot on that cell when it is free (m107 t14, m47 t5, m87 t13). Transdrhellzerker: the Drhellzerker is the 3 AP 5/5 token (data 800). Armored Young Drheller: +1 AT +1 AR per OTHER allied Drheller death (m50 t7). Kibri: the player chooses the prism (m87 t9). Forbank: the Loot comes on the free cell in front after the walk (m107 t8 to t10). Golgor: 1 AP less for each Loot its owner collects (m107 t9, t10). Belgodass: silences the attacker even when both die (m107 t12). Ancestral Vitality: walls keep their 0 MP (an assumption; m47 t8 had none). Swindler, Rascal (m46 t9, t10), Catch-Up, Greed: from the text. Corrupted Drheller: 1 damage to the others of its row at each card drawn, from the card alone (m87 had nobody else on its row). Chestankhamun: RESISTANCE 2 (m107 t18 raw), a minion it kills leaves an allied Loot (never seen).",
-            "Bakara: the 5 AP version (seen in matches 20, 23, 32): the last spell of each player's discard pile goes to Bakara's owner. Tokens (Curse, Orb, Jiji Hair...) are skipped.",
+            "Bakara#2: the 5 AP version (seen in matches 20, 23, 32): the last spell of each player's discard pile goes to Bakara's owner. Tokens (Curse, Orb, Jiji Hair...) are skipped.",
             "Deserboss: 1 damage to the enemy minions that stand in the opponent's half of the board ('on your opponent's side' read as a place; m20 t12, m23 t6).",
             "Royal Moogrr, Protoflex, Poo: 'charges' means an immediate move of its MP, fights and Dofus hits included; Royal Moogrr only with an enemy minion ahead on her row (m36 t12).",
             "Magmog the Gobbalrog: an enemy minion becomes a Black Gobball (2/3). Golden Young Wild Boar: every other minion becomes a Young Wild Sow (1/2) of the same owner.",
-            "Arpagone: the 9 AP 8/8 version, 1 AP less per enemy minion in play (m36 t7: 2 AP with 7 enemy minions; t8: 8 damage, 8 life).",
+            "Arpagone#3: the 9 AP 8/8 version, 1 AP less per enemy minion in play (m36 t7: 2 AP with 7 enemy minions; t8: 8 damage, 8 life).",
             "Psychopath Maskemane: the opponent draws 5 cards (cards over the hand limit are lost).",
-            "Jellies (m32). Strawberry Jelly and 'Amalia#351': the player chooses the cell of the Gelatine / Inflatable Doll in the summoning zone (raw events of m32 t2, m23 t11). Blue Raspberry Jelly: +1 AT +1 AR when another allied Jelly is played or summoned (m32 t7: Emperor Jellix counts); Gelatine is taken for a Jelly. Emperor Jellix: a random Jelly among Strawberry, Blue Raspberry, Lemon, Mint, Ink and Sugary Jelly on a free cell next to him (4 neighbours) after each hit he survives; never seen (m32 t7: he died on the first hit). Lemon, Mint, Ink and Sugary Jelly are written from their text for that pool.",
+            "Jellies (m32). Strawberry Jelly and 'Amalia#1': the player chooses the cell of the Gelatine / Inflatable Doll in the summoning zone (raw events of m32 t2, m23 t11). Blue Raspberry Jelly: +1 AT +1 AR when another allied Jelly is played or summoned (m32 t7: Emperor Jellix counts); Gelatine is taken for a Jelly. Emperor Jellix: a random Jelly among Strawberry, Blue Raspberry, Lemon, Mint, Ink and Sugary Jelly on a free cell next to him (4 neighbours) after each hit he survives; never seen (m32 t7: he died on the first hit). Lemon, Mint, Ink and Sugary Jelly are written from their text for that pool.",
             "Albinarachnee: returns an allied minion chosen by the player (m32 t9). Chafer Archer: RANGE 2 (raw events of m23), the player chooses the cell of the Pile of Bones on the own half. Ghoul: takes the first Ghoul of the deck; HORDE is read from m33 t7 (when a Ghoul died its owner's other Ghouls cost 1 AP less): a Ghoul in hand costs 1 AP less for each allied HORDE minion that dies.",
             "Alibert (Frying Pan version), Jiji, Golden Egg Piwi, Lela, Glai, Grinch, Black Wabbit, Black Tiwabbit, Stubbyob Chopper, Skidmonk, Grambo Chief, Wobot 02, Kamasutar: plain readings of the text; targets of APPEARANCE effects are chosen by the player (Lela and Glai: an allied minion, m20 t7, m23, m25).",
-            "Neutral cards of the Xelor and Feca opponents of matches 46 to 123. HORDE family (Ghouls): Bat, Beefy Bat (+1 AT per other Ghoul, m48 t8), Ghourmand (+3 AT with no other Ghoul, m48 t8), Garghoul (damage = the AP paid, HORDE discount included, own minions too: m48 t14 8, m88 t10 10). Ush: the Dofus objects of his row and of a destroyed allied row trade places (m105 t17 raw events); the log lists Dofus by identity, so the replay shows that turn as a difference. Shadow: push 7 towards the target's own Dofus, then 4 damage with another vigilante in play (m121 t9). Gobbowl Ball: the holder's second own end of turn with it in hand gives the enemies +2 AT +1 AR and the ball goes (m89 t12, hook on_hand_end_of_turn). Kriss Krass: its owner's Gobbowl Balls cost 0 (m89 t9). Marline#31: swaps cells and sides with an enemy of 3 AT or less (m48 t14). Major Arachnee: a minion on the own half (m116 t10). Versions: Adamai#61 (8 AP, any minion, m87 t12), Kriss Krass#490, #879 (m89 t8, m121). Noxine, Grougaloragran, Jahash, Purple and Red Piwi, Milkar, Miliboowerewolf, Boowolf, Lard Devil, Necronomigore (no effect modelled): from the text.",
+            "Neutral cards of the Xelor and Feca opponents of matches 46 to 123. HORDE family (Ghouls): Bat, Beefy Bat (+1 AT per other Ghoul, m48 t8), Ghourmand (+3 AT with no other Ghoul, m48 t8), Garghoul (damage = the AP paid, HORDE discount included, own minions too: m48 t14 8, m88 t10 10). Ush: the Dofus objects of his row and of a destroyed allied row trade places (m105 t17 raw events); the log lists Dofus by identity, so the replay shows that turn as a difference. Shadow: push 7 towards the target's own Dofus, then 4 damage with another vigilante in play (m121 t9). Gobbowl Ball: the holder's second own end of turn with it in hand gives the enemies +2 AT +1 AR and the ball goes (m89 t12, hook on_hand_end_of_turn). Kriss Krass: its owner's Gobbowl Balls cost 0 (m89 t9). Marline#2: swaps cells and sides with an enemy of 3 AT or less (m48 t14). Major Arachnee: a minion on the own half (m116 t10). Versions: Adamai#3 (8 AP, any minion, m87 t12), Kriss Krass#1, #879 (m89 t8, m121). Noxine, Grougaloragran, Jahash, Purple and Red Piwi, Milkar, Miliboowerewolf, Boowolf, Lard Devil, Necronomigore (no effect modelled): from the text.",
         };
     }
 }

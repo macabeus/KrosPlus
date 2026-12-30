@@ -49,13 +49,13 @@ namespace KrosPlus.Sim
         public static Policy Strong(Policy policy)
         {
             policy = policy.Clone();
-            (policy.Think, policy.Beam, policy.Lines, policy.Horizon) = (64, 8, 16, 2);
-            (policy.JudgedBy, policy.Wide, policy.Reply, policy.Ideas, policy.Sooner) = ("network", 60, 3, 2, 0.02);
+            (policy.Think, policy.Beam, policy.Lines, policy.Horizon) = (128, 12, 24, 2);
+            (policy.JudgedBy, policy.Wide, policy.Reply, policy.Ideas, policy.Sooner) = ("network", 100, 3, 2, 0.02);
             return policy;
         }
 
         /// <summary>The opponent of an offline match: this policy, thinking as long as a person would wait. In the game's
-        /// Mono that is about two seconds for most turns; more than two threads gain nothing there, they wait for its garbage collector.</summary>
+        /// Mono that is about 1.5 seconds for most turns on an M1 Max; more than two threads gain nothing there, they wait for its garbage collector.</summary>
         public static Planner Opponent(Policy policy)
         {
             return new Planner(Strong(policy)) { Threads = Environment.ProcessorCount > 2 ? 2 : 1, TurnMs = 4000 };

@@ -58,7 +58,7 @@ public class SimCliTests : IDisposable
     [Fact]
     public void A_deck_goes_to_a_file_and_back()
     {
-        var o = Json("deck", "cra_top", "--swap", "curse=nun".Replace("curse", Deck.Find("cra_top").Cards[0].ToLower()), "--policy", "aggression=0.9");
+        var o = Json("deck", "cra_mid", "--swap", "curse=nun".Replace("curse", Deck.Find("cra_mid").Cards[0].ToLower()), "--policy", "aggression=0.9");
         string file = Path.Combine(dir, "mine.json");
         File.WriteAllText(file, o.ToJsonString());
         var back = Json("deck", file);
@@ -71,7 +71,7 @@ public class SimCliTests : IDisposable
     [Fact]
     public void A_deck_comes_from_the_match_history()
     {
-        var deck = Deck.Find("iop_top");
+        var deck = Deck.Find("iop_tofu");
         using (var db = new KrosPlus.Sqlite(Path.Combine(dir, "matches.db")))
         {
             db.Exec(KrosPlus.HistorySchema.Sql);
@@ -92,26 +92,26 @@ public class SimCliTests : IDisposable
     public void Mistakes_are_explained()
     {
         Assert.Contains("sim decks", Error("deck", "nothing"));
-        Assert.Contains("--bogus", Error("run", "iop_top", "--bogus"));
-        Assert.Contains("does not take --logs", Error("compare", "iop_top", "iop", "--logs", dir));
-        Assert.Contains("curse_policy", Error("run", "iop_top", "--policy", "curses=1"));
-        Assert.Contains("hold, spare, asap", Error("run", "iop_top", "--policy", "curse_policy=never"));
-        Assert.Contains("is not in", Error("deck", "iop_top", "--swap", "Nun=Curse"));
-        Assert.Contains("Close: ", Error("deck", "iop_top", "--swap", "Grin=Nun"));
-        Assert.Contains("--swap", Error("compare", "iop_top"));
-        Assert.Contains("whole number", Error("run", "iop_top", "--games", "many"));
+        Assert.Contains("--bogus", Error("run", "iop_tofu", "--bogus"));
+        Assert.Contains("does not take --logs", Error("compare", "iop_tofu", "iop_forgotten", "--logs", dir));
+        Assert.Contains("curse_policy", Error("run", "iop_tofu", "--policy", "curses=1"));
+        Assert.Contains("hold, spare, asap", Error("run", "iop_tofu", "--policy", "curse_policy=never"));
+        Assert.Contains("is not in", Error("deck", "iop_tofu", "--swap", "Nun=Curse"));
+        Assert.Contains("Close: ", Error("deck", "iop_tofu", "--swap", "Archil=Nun"));
+        Assert.Contains("--swap", Error("compare", "iop_tofu"));
+        Assert.Contains("whole number", Error("run", "iop_tofu", "--games", "many"));
         Assert.Contains("unknown command", Error("dance"));
     }
 
     [Fact]
     public void Run_gives_the_same_numbers_however_many_jobs()
     {
-        string Go(string jobs) => Json("run", "iop_top", "--vs", "cra,sram", "--games", "4", "--jobs", jobs, "--policy", "depth2=0", "--vs-policy", "depth2=0").ToJsonString();
+        string Go(string jobs) => Json("run", "iop_tofu", "--vs", "cra_aggro,sram_combo", "--games", "4", "--jobs", jobs, "--policy", "depth2=0", "--vs-policy", "depth2=0").ToJsonString();
         string one = Go("1");
         Assert.Equal(one, Go("4"));
         var o = JsonNode.Parse(one)!;
         Assert.Equal(8, (int)o["games"]!);
-        Assert.Equal(new[] { "cra", "sram" }, ((JsonArray)o["opponents"]!).Select(x => (string)x!["deck"]!));
+        Assert.Equal(new[] { "cra_aggro", "sram_combo" }, ((JsonArray)o["opponents"]!).Select(x => (string)x!["deck"]!));
         Assert.Contains(((JsonArray)o["cards"]!), c => (string)c!["name"]! == "Archilles" && (int)c["copies"]! == 3);
         Assert.Null(o["errors"]);
     }
@@ -119,7 +119,7 @@ public class SimCliTests : IDisposable
     [Fact]
     public void Compare_pairs_the_same_matches()
     {
-        var o = Json("compare", "iop_top", "iop_top", "--vs", "cra", "--games", "3", "--vs-policy", "depth2=0");
+        var o = Json("compare", "iop_tofu", "iop_tofu", "--vs", "cra_aggro", "--games", "3", "--vs-policy", "depth2=0");
         Assert.Equal(0, (double)o["difference"]!);
         Assert.Equal("no clear difference", (string)o["verdict"]!);
         Assert.True((double)o["low"]! < 0 && (double)o["high"]! > 0);
@@ -140,7 +140,7 @@ public class SimCliTests : IDisposable
     [Fact]
     public void One_match_with_the_bots_thoughts()
     {
-        var o = Json("game", "iop_top", "--vs", "cra", "--seed", "2", "--decisions", "--policy", "depth2=0", "--vs-policy", "depth2=0");
+        var o = Json("game", "iop_tofu", "--vs", "cra_aggro", "--seed", "2", "--decisions", "--policy", "depth2=0", "--vs-policy", "depth2=0");
         var log = ((JsonArray)o["log"]!).Select(l => (string)l!).ToList();
         Assert.Contains(log, l => l.StartsWith("      ? "));
         Assert.StartsWith("RESULT", log[^1]);
@@ -149,10 +149,10 @@ public class SimCliTests : IDisposable
     [Fact]
     public void A_match_is_played_command_by_command()
     {
-        var o = Json("play", "new", "iop_top", "--vs", "cra", "--seed", "3", "--first", "me", "--id", "a", "--vs-policy", "depth2=0", "--policy", "depth2=0");
+        var o = Json("play", "new", "iop_tofu", "--vs", "cra_aggro", "--seed", "3", "--first", "me", "--id", "a", "--vs-policy", "depth2=0", "--policy", "depth2=0");
         Assert.Equal("mulligan", (string)o["phase"]!);
         Assert.Contains("mulligan first", Error("play", "act", "a", "1"));
-        Assert.Contains("already exists", Error("play", "new", "iop_top", "--vs", "cra", "--id", "a"));
+        Assert.Contains("already exists", Error("play", "new", "iop_tofu", "--vs", "cra_aggro", "--id", "a"));
         o = Json("play", "mulligan", "a", "0,1");
         Assert.All((JsonArray)o["foe"]!["dofus"]!, d => Assert.Null(d!["real"]));             // the bot's secrets stay secret
         Assert.Equal(3, ((JsonArray)o["you"]!["dofus"]!).Count(d => (bool)d!["real"]!));

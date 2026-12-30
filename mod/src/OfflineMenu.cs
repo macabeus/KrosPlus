@@ -70,7 +70,7 @@ namespace KrosPlus
                 Guid id;
                 using (var md5 = System.Security.Cryptography.MD5.Create()) id = new Guid(md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes("KrosPlus offline " + d.Key)));
                 sims[id] = d;
-                decks.Add(Deck.Custom(new DeckPresetId(id), (God)Enum.Parse(typeof(God), d.God), d.God + ": " + d.Name.ToLowerInvariant(), cards));
+                decks.Add(Deck.Custom(new DeckPresetId(id), (God)Enum.Parse(typeof(God), d.God), d.God + ": " + char.ToLowerInvariant(d.Name[0]) + d.Name.Substring(1), cards));
             }
         }
 
@@ -243,8 +243,9 @@ namespace KrosPlus
         {
             var deck = pages.UI != null ? pages.UI.Deck : null;
             if (deck == null || starting) return;
-            string whose = provider.Mine ? "your deck" : "built-in deck";
-            FindObjectOfType<ReplayUI>().OpenDeckView(deck.Name, deck.God + " · " + whose, deck.CardGuids.Select(c => c.Value));
+            var sim = OfflineCatalog.Of(deck);
+            string whose = provider.Mine ? "your deck" : sim == null ? "starter deck" : "by " + sim.Author + " · krosmaga.tools";
+            FindObjectOfType<ReplayUI>().OpenDeckView(deck.Name, deck.God + " · " + whose, deck.CardGuids.Select(c => c.Value), sim?.Page);
         }
 
         static GameObject Tab(Button look, Text place, string label, float x, Action open)
@@ -372,7 +373,7 @@ namespace KrosPlus
             var options = new LiveOptions
             {
                 HumanDeck = Cards(mine), HumanGod = (int)mine.God, HumanLook = Look(mine.God),
-                BotDeck = sim?.Cards ?? Cards(theirs).Select(c => Registry.NameOf(c) ?? "#" + c).ToList(), BotGod = (int)theirs.God, Bot = Planner.Opponent(policy),
+                BotDeck = sim?.Cards ?? Cards(theirs).Select(c => Registry.NameOf(c) ?? "@" + c).ToList(), BotGod = (int)theirs.God, Bot = Planner.Opponent(policy),
                 BotLook = look.ContainsKey((int)CustomisationSlotType.Pedestal) ? look : null,
                 Human = random.Next(2), Seed = (ulong)random.Next()
             };

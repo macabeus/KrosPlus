@@ -46,7 +46,7 @@ namespace KrosPlus
         Action fillDeckView;                     // waits for the game's row
         bool rowAsked;
 
-        public void OpenDeckView(string name, string about, IEnumerable<uint> deck)
+        public void OpenDeckView(string name, string about, IEnumerable<uint> deck, string page = null)
         {
             EnsureLook();
             if (!looked) return;
@@ -57,7 +57,10 @@ namespace KrosPlus
             Label(p, name.ToUpperInvariant(), 40, TextAnchor.MiddleCenter, titleColor, 0, 378, 1200, 60, title: true);
             Label(p, about, 20, TextAnchor.MiddleCenter, Pale, 0, 332, 1200, 30);
             Label(p, cards.Sum(c => c.Item2) + " cards", 34, TextAnchor.MiddleCenter, Bright, 0, 292, 1200, 42, title: true);
-            Btn(p, "CLOSE", 0, -385, 200, 58, CloseDeckView, 26, pink: true);
+            var buttons = new List<(string, float, Action, bool)>();
+            if (page != null) buttons.Add(("WEBSITE", 190f, () => Application.OpenURL(page), true));
+            buttons.Add(("CLOSE", 190f, CloseDeckView, true));
+            ButtonRow(p, buttons);
             var wait = Label(p, "Loading the cards...", 26, TextAnchor.MiddleCenter, Bright, 0, 0, 900, 60);
             fillDeckView = () =>
             {

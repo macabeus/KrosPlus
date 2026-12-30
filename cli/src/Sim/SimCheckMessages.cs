@@ -117,7 +117,7 @@ public sealed partial class SimCheck
     static bool? Accepts(JsonElement filter, int inst, CardDef d)
     {
         bool minion = d.IsMinion;
-        string name = d.Name.Split('#')[0];
+        string name = Registry.Plain(d.Name);
         bool? Named(int data) => named.TryGetValue(data, out var n) ? n == name : null;
         switch (filter.GetProperty("$type").GetString()!.Split('.')[^1])
         {
@@ -234,7 +234,7 @@ public sealed partial class SimCheck
         var byId = new Dictionary<int, (Told E, string Label)>();
         // objects are named by where they were when the step began; the new ones by where they came
         string Object(int o) => o < 2 ? "P" + o : o is >= 92 and <= 101 ? $"Dofus P{(o - 92) / 5} {(o - 92) % 5}" : objects.TryGetValue(o, out var n) ? n : "?";
-        string Card(int inst, int trading, int from = 0) => from is 3 or 6 ? "card " + (trading == 0 ? "hidden" : (Registry.NameOf(trading) ?? "?").Split('#')[0]) : (inst < cardsFrom || cards.Contains(inst) ? "card " + inst : "new card") + (trading == 0 ? " hidden" : " " + (Registry.NameOf(trading) ?? "?").Split('#')[0].Replace(" Token", ""));
+        string Card(int inst, int trading, int from = 0) => from is 3 or 6 ? "card " + (trading == 0 ? "hidden" : Registry.Plain(Registry.NameOf(trading) ?? "?")) : (inst < cardsFrom || cards.Contains(inst) ? "card " + inst : "new card") + (trading == 0 ? " hidden" : " " + Registry.Plain(Registry.NameOf(trading) ?? "?").Replace(" Token", ""));
         foreach (var e in events)
         {
             string t = e.Type;
@@ -262,7 +262,7 @@ public sealed partial class SimCheck
                     text = objects[o] = LiveGame.ObjectName(e.Int("int2"), Registry.Trading(e.Int("uint1"))?.Name ?? "?", CellOf(e.At("cellCoord1")));
                     objects[o] = "new " + text;
                     break;
-                case "CARD_TO_BE_PLAYED": text = $"P{e.Int("int2")} {(Registry.NameOf(e.Int("uint1")) ?? "?").Split('#')[0]} on {(Registry.Known(Registry.NameOf(e.Int("uint1")) ?? "") && Registry.Get(Registry.NameOf(e.Int("uint1"))).Target == "row" ? RowOf(e) : Place(e, "location1"))} {Place(e, "location2")}".TrimEnd(); break;
+                case "CARD_TO_BE_PLAYED": text = $"P{e.Int("int2")} {Registry.Plain(Registry.NameOf(e.Int("uint1")) ?? "?")} on {(Registry.Known(Registry.NameOf(e.Int("uint1")) ?? "") && Registry.Get(Registry.NameOf(e.Int("uint1"))).Target == "row" ? RowOf(e) : Place(e, "location1"))} {Place(e, "location2")}".TrimEnd(); break;
                 case "CARD_MOVED": text = $"P{o} {Card(e.Int("int2"), e.Int("uint1"), e.Int("int3"))} {Zone(e.Int("int3"))}->{Zone(e.Int("int4"))}"; break;
                 case "BANISHED_CARD_EVENT": text = $"P{o}"; break;
                 case "DAMAGE":

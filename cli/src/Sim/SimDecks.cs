@@ -52,9 +52,10 @@ public static class SimDecks
         {
             var parts = s.Split('=');
             if (parts.Length != 2) throw new CliError($"a swap looks like \"Card out=Card in\", not \"{s}\"");
-            string gone = CardName(parts[0].Trim()), into = CardName(parts[1].Trim());
+            string gone = parts[0].Trim(), into = CardName(parts[1].Trim());
+            var named = cards.Where(c => string.Equals(Registry.Plain(c), gone, StringComparison.OrdinalIgnoreCase)).Distinct().ToList();   // no need to tell the stars of a card that is there
+            gone = named.Count == 1 ? named[0] : CardName(gone);
             int i = cards.IndexOf(gone);
-            if (i < 0) i = cards.FindIndex(c => c.Split('#')[0] == gone);          // whatever its star level
             if (i < 0) throw new CliError($"{gone} is not in {deck.Name}");
             cards[i] = into;
         }
@@ -68,11 +69,12 @@ public static class SimDecks
         var names = AllNames();
         var same = names.FirstOrDefault(n => string.Equals(n, typed, StringComparison.OrdinalIgnoreCase));
         if (same != null) return same;
+        if (Registry.StarsOf(typed) is string which) throw new CliError(which);
         var close = names.Where(n => n.Contains(typed, StringComparison.OrdinalIgnoreCase)).Take(8).ToList();
         throw new CliError($"no card is called \"{typed}\"" + (close.Count > 0 ? ". Close: " + string.Join(", ", close) : ""));
     }
 
-    public static List<string> AllNames() => Registry.TradingCards.Select(c => c.Name).Concat(Registry.Defined.Select(d => d.Name)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
+    public static List<string> AllNames() => Registry.TradingCards.Select(c => Registry.NameOf(c.Id)).Concat(Registry.Defined.Select(d => d.Name)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
 
     // {"name", "god", "cards": {"Name": count} or ["Name", ...] or [{"name" or "id", "count"}], "policy": {...}}; what `sim deck --json` prints.
     static Deck Parse(string text, string source)
@@ -132,7 +134,7 @@ public static class SimDecks
             var cards = new List<string>();
             for (int copies = 1; copies <= 3; copies++)
                 foreach (var c in d["cardsWithQty" + copies] as JsonArray ?? new JsonArray())
-                    cards.AddRange(Enumerable.Repeat(Registry.NameOf((int)c!) ?? "#" + (int)c!, copies));
+                    cards.AddRange(Enumerable.Repeat(Registry.NameOf((int)c!) ?? "@" + (int)c!, copies));
             all.Add(With(new Deck(null, god, (string)d["name"]!, cards), Deck.PolicyFor(god)));
         }
         return all;

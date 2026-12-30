@@ -87,7 +87,7 @@ namespace KrosPlus.Sim.Live
 
         /// <summary>Cards that reach into a deck: what leaves it is not lost to a full hand.</summary>
         static readonly HashSet<string> fromDeck = new HashSet<string> { "Toxine", "Abigail" };
-        string ActingCard => Registry.NameOf(causes[causes.Count - 1]?.Trading ?? 0)?.Split('#')[0] ?? "";
+        string ActingCard => Registry.Plain(Registry.NameOf(causes[causes.Count - 1]?.Trading ?? 0));
 
         void SyncPlayer(int p)
         {
@@ -507,7 +507,7 @@ namespace KrosPlus.Sim.Live
             var ids = properties.Where(x => HasKw(m, x.Keyword)).Select(x => x.Id).ToHashSet();
             if (IsWall(m)) ids.Add(WALL);
             if (m.Counters.On("stun") || dozing.Contains(m.Uid)) ids.Add(STUNNED);
-            if (!m.Silenced && ownProperty.TryGetValue(m.Card.Split('#')[0], out int own)) ids.Add(own);
+            if (!m.Silenced && ownProperty.TryGetValue(Registry.Plain(m.Card), out int own)) ids.Add(own);
             return ids;
         }
 
@@ -571,7 +571,7 @@ namespace KrosPlus.Sim.Live
                         s.At = m.Cell;
                         continue;
                     }
-                    last[m.Uid] = Emit("FIGHT_OBJECT_MOVED", ("int1", m.Uid), ("cellCoord1", At(s.At)), ("cellCoord2", At(m.Cell)), ("movementType1", move == "SLIDE" && causes[causes.Count - 1] is Cause by && teleports.Contains(Registry.NameOf(by.Trading) ?? "") ? "TELEPORT" : move));
+                    last[m.Uid] = Emit("FIGHT_OBJECT_MOVED", ("int1", m.Uid), ("cellCoord1", At(s.At)), ("cellCoord2", At(m.Cell)), ("movementType1", move == "SLIDE" && causes[causes.Count - 1] is Cause by && teleports.Contains(Registry.Plain(Registry.NameOf(by.Trading)) ?? "") ? "TELEPORT" : move));
                     run = (m.Uid, why, moves, (Dictionary<string, object>)events[events.Count - 1]);
                     s.At = m.Cell;
                 }
@@ -658,7 +658,7 @@ namespace KrosPlus.Sim.Live
         void SyncValues()
         {
             if (Phase == "over") return;                      // recorded: what changes with the last blow is not told
-            foreach (var m in Minions) if (m.Def.Name.Split('#')[0] == "Stridulous Heroine") heroines.Add(m.Uid);
+            foreach (var m in Minions) if (Registry.Plain(m.Def.Name) == "Stridulous Heroine") heroines.Add(m.Uid);
             // One kind of change after the other, over all minions: the client plays neighbours of one kind
             // together (Sylvan Power).
             void Armors() => Each(1, m => ShownArmor(m, seen.Minion(m.Uid)), (s, v) => { int had = s.Armor; s.Armor = v; return had; }, "ARMOR_GAINED");
@@ -741,7 +741,7 @@ namespace KrosPlus.Sim.Live
             if (guards == 0 && s.Guards != 0) Unguard(s);
             else if (guards != s.Guards) Emit("DAMAGE_REFLECTION_REGISTRATION", ("int1", guards), ("int2", m.Uid));
             // it may walk this turn after all, or no longer
-            if (m.EnteredTurn >= TurnId && s.Entered < TurnId) { if (resolving != 0 || m.Card.Split('#')[0] != "Loony Strich") Emit("ADD_SUMMONING_SICKNESS", ("int1", m.Uid)); }
+            if (m.EnteredTurn >= TurnId && s.Entered < TurnId) { if (resolving != 0 || Registry.Plain(m.Card) != "Loony Strich") Emit("ADD_SUMMONING_SICKNESS", ("int1", m.Uid)); }
             else if (m.EnteredTurn < TurnId && s.Entered >= TurnId) Emit("PROPERTY_APPLIED", ("int1", m.Uid), ("int2", 39));
             (s.Boost, s.Poison, s.Guards, s.Entered) = (boost, poison, guards, m.EnteredTurn);
         }
@@ -904,7 +904,7 @@ namespace KrosPlus.Sim.Live
                 Emit("PROPERTY_APPLIED", ("int1", m.Uid), ("int2", NECRO_MINION));
                 s.Props.Add(NECRO_MINION);
             }
-            if (!s.Limited && m.Card.Split('#')[0] == "Rouflee" && !m.Silenced)
+            if (!s.Limited && Registry.Plain(m.Card) == "Rouflee" && !m.Silenced)
             {
                 s.Limited = true;
                 Emit("SET_HIT_LIMIT", ("int1", m.Uid), ("valueModification1", Change(0, 1)));

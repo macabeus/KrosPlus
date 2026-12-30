@@ -13,7 +13,7 @@ Each feature can be turned on or off, except **Find decks** and **Offline matche
 | **Opponent info** | On the versus screen and when you point at their name: the opponent's win rate and games played ("54% · 812 games"), and your earlier matches against them ("Met 3 times · you won 2", "Last: Iop, 5 days ago"). "AI" beside the name when you play the computer, including the matches against a hidden AI that the game shows as a real player. |
 | **Match history** | Every match you play is saved on your computer, in a SQLite file you (or a coding agent) can query ([Match history](docs/match-history.md)). A button in the main menu's top bar lists them; **Decks** shows your deck and the cards seen of the opponent's; **Replay** plays one again in the game, as a spectator, with pause and 1×/2×/4× speed. A replay shows the cards in the opponent's hand that they play or reveal later; **HIDE CARDS** in the replay bar turns that off. |
 | **Find decks** | Import a deck from [krosmaga.tools](https://krosmaga.tools/home), the community's deck site, without leaving the game. **FIND DECKS**, beside *Duplicate* on the deck screens, lists its decks: filter by god, tag or the cards a deck contains, search by name or author, and order by date, likes or how many of its cards you own. **VIEW** shows the cards and which ones you are missing; **CREATE** makes those with your Dofus Fragments, at the game's prices, after asking you; **OPEN IN EDITOR** opens the deck in the game's own editor with the cards you own, for you to save. |
-| **Offline matches** | Play against a bot without the server. **OFFLINE**, above *Training* on the Play screen, lets you choose the opponent's god and its deck. The bot plans whole turns ahead, and does not see your cards. Two tabs hold its decks: **Built-in decks** (24 made from what ladder opponents play, and the starter decks) and **My decks**; **View deck** shows a deck's cards. No rewards and no rank, and you still need to be logged in. The same simulator [measures decks from a terminal](#try-decks-without-playing-them). |
+| **Offline matches** | Play against a bot without the server. **OFFLINE**, above *Training* on the Play screen, lets you choose the opponent's god and its deck. The bot plans whole turns ahead, and does not see your cards. Two tabs hold its decks: **Built-in decks** (23 competitive decks by Rafuu from [krosmaga.tools](https://krosmaga.tools), and the starter decks) and **My decks**; **View deck** shows a deck's cards, and links to its page on the site. No rewards and no rank, and you still need to be logged in. The same simulator [measures decks from a terminal](#try-decks-without-playing-them). |
 
 KrosPlus contacts krosmaga.tools only once you open *Find decks*, and sends it nothing about you or your
 account. It is a separate project, not affiliated with KrosPlus.
@@ -140,9 +140,9 @@ python3 analysis/analyze.py
 `krosplus sim` plays matches on your computer without the game, bot against bot, to compare decks and cards:
 
 ```sh
-krosplus sim run match:latest --games 50                 # the deck you played last, against 24 decks
+krosplus sim run match:latest --games 50                 # the deck you played last, against 23 decks
 krosplus sim compare match:latest --swap "Persian=Nun"   # would this card be better than that one?
-krosplus sim play new match:latest --vs cra_top          # play it yourself against the bot
+krosplus sim play new match:latest --vs cra_mid          # play it yourself against the bot
 krosplus sim help                                        # everything else
 ```
 
@@ -172,6 +172,10 @@ log) and its settings and switches work; a whole match with the overlay has so f
 macOS only. Match history and replays have been checked on macOS (record, replay to the end,
 pause, speed, leave, then play on); on Windows they use the system's `winsqlite3.dll` and are not
 checked yet. Reports welcome.
+
+## Credits
+
+Rafuu made the 23 competitive decks of the offline matches and lets KrosPlus use them.
 
 ## License
 

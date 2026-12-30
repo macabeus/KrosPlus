@@ -31,7 +31,7 @@ public static class SimCards
 
     static List<string> Notes(string name)
     {
-        string plain = name.Split('#')[0];
+        string plain = Registry.Plain(name);
         return Registry.Sets.SelectMany(s => s.Notes).Where(n => n.Contains(plain, StringComparison.OrdinalIgnoreCase))
             .OrderBy(n => !n.StartsWith(plain, StringComparison.OrdinalIgnoreCase)).Take(4).ToList();
     }
