@@ -34,7 +34,8 @@ namespace KrosPlus.Sim
         public static Policy PolicyFor(string god)
         {
             var policy = (BuiltIn.LastOrDefault(d => d.God == god)?.Policy ?? new Policy()).Clone();
-            policy.StartingHand = "none";                // that is for the cards of one deck
+            policy.StartingHand = "none";                // that, and the style, are for the cards of one deck
+            policy.Push = policy.Guard = policy.Hoard = 0;
             return policy;
         }
 

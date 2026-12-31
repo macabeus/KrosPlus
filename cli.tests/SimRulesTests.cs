@@ -36,6 +36,28 @@ public class SimRulesTests
     }
 
     [Fact]
+    public void A_style_moves_the_chances_of_a_line_the_way_it_says()
+    {
+        // The same turn weighed by a bot that likes cards in its hand and by one that does not: the same lines, but
+        // playing nothing looks better to the first.
+        double Nothing(double hoard)
+        {
+            var g = Ready();
+            g.Players[0].Ap = 3;
+            double found = -1;
+            var policy = Planner.Strong(new Policy { Hoard = hoard });
+            (policy.Think, policy.Wide) = (16, 0);
+            var bot = new Planner(policy) { OnPlan = (_, lines) => found = lines.First(l => l.Plays == "(end the turn)").Result };
+            bot.NewTurn();
+            bot.Decide(g.SeenBy(0), 0);
+            return found;
+        }
+        double plain = Nothing(0), hoards = Nothing(0.02), spends = Nothing(-0.02);
+        Assert.InRange(plain, 0.01, 0.99);
+        Assert.True(hoards > plain && plain > spends, $"{hoards} {plain} {spends}");
+    }
+
+    [Fact]
     public void Full_Moon_lends_its_Boowolves_one_armor_however_many_there_are()
     {
         var g = Ready();                                          // recorded: match 218, turn 4

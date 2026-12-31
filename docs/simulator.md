@@ -76,6 +76,13 @@ a minion with Gangreed only by the life it will have left at the Dofus ahead.
 | a deck's combos always among the turns it compares, with the combo decks | 49% (46 to 52) | 478 |
 | cards saved until those they go with arrive | 48% (46 to 51) | 480 |
 
+**Every deck has a style.** A bot that only looks for the best chance plays all decks much alike. So a deck's policy can add a
+little to the chance of a line for each life it takes from the enemy Dofus (`push`), take a little off for each life its own
+Dofus lose (`guard`), or add for each card kept (`hoard`). The aggressive built-in decks have `push` 0.008 or 0.012, the cautious ones
+`guard` 0.015 or 0.03, and the combo decks none. It costs no strength: with their styles the decks won 51.9% (50 to 54) of 960
+matches against the same decks without. The aggressive ones took up to a third more Dofus life in their first 7 turns, and most of the
+cautious ones lost less. Twice these values is too much: 45.5% (43 to 48) of 800.
+
 **The starting hand** goes by cost, which is hard to beat. Rules of its own were tried for 20 of the built-in decks, after what Rafuu
 tells about them, in thousands of quick matches each; `sim/StartingHand.cs` keeps the two that clearly helped: Rollback Xelor with Ghouls
 (+2.3 points, 1.3 to 3.3) and Midrange Tofu Iop (+1.1, 0.2 to 1.9, in matches played after it was chosen).

@@ -101,6 +101,9 @@ and how to change cards or the bot.
         ("sooner", "think: how much less a win is worth (0 to 1) for each turn it takes"),
         ("reply", "think, network: among how many plays the network chooses inside a playout; 0: the formula alone"),
     };
+        ("push", "think, network, style: what each life taken from the enemy Dofus adds to the chance to win (0.02: a more aggressive deck)"),
+        ("guard", "think, network, style: what each life lost on its own Dofus takes off"),
+        ("hoard", "think, network, style: what each card still in hand adds"),
 
     static bool json;
 

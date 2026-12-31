@@ -54,6 +54,10 @@ namespace KrosPlus.Sim
         public int Ideas = 0;
         /// <summary>Planner: how much less a win is worth for each turn it takes: the reply it expects may be too kind.</summary>
         public double Sooner = 0.0;
+        /// <summary>Planner, network: the style. Where a playout ends, this much is added to the chance to win for each life it took from
+        /// the enemy Dofus (Push), took off for each its own lost (Guard), added for each card still in hand (Hoard). It counts in full
+        /// in an even match and not at all in a decided one. 0.02 shows and costs next to nothing; negative turns it around.</summary>
+        public double Push = 0, Guard = 0, Hoard = 0;
 
         static readonly Dictionary<string, string[]> choices = new Dictionary<string, string[]>
         {

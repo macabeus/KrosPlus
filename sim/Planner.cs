@@ -309,6 +309,7 @@ namespace KrosPlus.Sim
         /// <summary>0 (lost) to 1 (won).</summary>
         double Playout(Game g, int p, Line line)
         {
+            int took = Lost(g, 1 - p), lost = Lost(g, p);
             foreach (var pick in line.Picks)
             {
                 if (g.Phase != "play" || g.Active != p) break;
@@ -329,12 +330,19 @@ namespace KrosPlus.Sim
             int turns = 0;
             for (; g.Phase == "play" && turns < horizon; turns++) bots[g.Active].Imagined(g, g.Active);
             if (g.Phase != "play") return g.Winner == p ? 1.0 - Policy.Sooner * turns : g.Winner == Game.DRAW ? 0.5 : 0.0;
-            if (network) return 0.02 + 0.96 / (1.0 + Math.Exp(Net.BuiltIn.LogOdds(g, g.Active) * (g.Active == p ? -1 : 1)));
+            if (network)
+            {
+                double z = 0.02 + 0.96 / (1.0 + Math.Exp(Net.BuiltIn.LogOdds(g, g.Active) * (g.Active == p ? -1 : 1)));
+                double liked = Policy.Push * (Lost(g, 1 - p) - took) - Policy.Guard * (Lost(g, p) - lost) + Policy.Hoard * g.Players[p].Hand.Count;
+                return Math.Max(0.01, Math.Min(0.99, z + 4 * z * (1 - z) * liked));
+            }
             // both sides' view, so that whose turn it is does not matter much
             double v = (Evaluate(g, p, plain) - Evaluate(g, 1 - p, plain)) / 2;
             return 0.02 + 0.96 / (1.0 + Math.Exp(-v / Policy.Scale));
         }
         static readonly Policy plain = new Policy();
+        /// <summary>The life that a side's Dofus are short of.</summary>
+        static int Lost(Game g, int p) => g.Dofus[p].Sum(d => Game.DOFUS_LIFE - Math.Max(0, d.Life));
 
         // ---- what is hidden --------------------------------------------------------------------
 
