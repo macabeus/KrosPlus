@@ -42,9 +42,10 @@ matches against the quick bot with the same decks, and takes some 50 times longe
 
 The opponent of an offline match (`offline` in the arena) thinks the same way, but a small neural network (`sim/Net.cs`) judges the
 positions, ranks a wide list of turns before the playouts, and picks the plays inside them. The first one won 62.4% (60 to 65) of 1,000
-matches against `thinker`, with the same decks and in the same time; the present one wins 54.2% (52 to 56) of 1,600 against the first.
+matches against `thinker`, with the same decks and in the same time; the second won 54.2% (52 to 56) of
+1,600 against the first, and the present one 54.2% (51 to 57) of 800 against the second.
 
-- It learned from who won some 215,000 matches of bot against bot, and from positions that the bot only imagined while it chose a play,
+- It learned from who won more than 300,000 matches of bot against bot, and from positions that the bot only imagined while it chose a play,
   with the chance to win found by playing two turns on. In those matches a deck also wins because bots play it well; people may
   not agree. So each deck's worth was learned apart and left out: the network only says how good a position is.
 - It counts everything as open, so it only ever looks at imagined matches, where the hidden cards are guesses.
@@ -66,6 +67,7 @@ a minion with Gangreed only by the life it will have left at the Dofus ahead.
 | Change | Won | Matches |
 |---|---|---|
 | twice the thinking (`think=128,beam=12,lines=24,wide=100`): used now | 55% (52 to 58) | 960 |
+| a network two thirds larger, trained on the same matches: no better, and slower | 54% (51 to 57), as the present one | 800 |
 | four times the thinking against twice: nothing clear for twice the wait | 52% (48 to 55) | 560 |
 | one more look before the turn ends (used now: no stronger, but it wastes fewer action points) | 50% (48 to 53) | 960 |
 | looking 4 turns ahead instead of 2, with the rush and combo decks | 50% (45 to 55) | 320 |
