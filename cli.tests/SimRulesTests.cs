@@ -58,6 +58,23 @@ public class SimRulesTests
     }
 
     [Fact]
+    public void Every_built_in_deck_has_a_measured_style_with_real_cards()
+    {
+        var styles = Deck.BuiltIn.Select(d => (Deck: d, Style: DeckStyle.Of(d))).ToList();
+        Assert.All(styles, s =>
+        {
+            Assert.True(s.Style != null, s.Deck.Key + ": run krosplus sim styles");
+            Assert.InRange(s.Style.Aggression, 1, 5);
+            Assert.InRange(s.Style.Difficulty, 1, 5);
+            Assert.All(s.Style.Favourites, c => Assert.Contains(c.Card, s.Deck.Cards));
+            Assert.All(s.Style.Combos, c => { Assert.Contains(c.First, s.Deck.Cards); Assert.Contains(c.Second, s.Deck.Cards); });
+        });
+        // The five marks each stand for about a fifth of the decks.
+        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, styles.Select(s => s.Style.Aggression).Distinct().OrderBy(n => n));
+        Assert.Null(DeckStyle.Of(new Deck(null, "Iop", "mine", Cards("iop_tofu"))));
+    }
+
+    [Fact]
     public void Full_Moon_lends_its_Boowolves_one_armor_however_many_there_are()
     {
         var g = Ready();                                          // recorded: match 218, turn 4

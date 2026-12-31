@@ -120,6 +120,24 @@ A bot is a base with settings (`sim policy` lists them), as `thinker:beam=10,lin
 change. `rusher` and `defender` are attackers: they play one-sidedly to find weaknesses that a fight between similar bots
 does not show. To try a change in the code, put it behind a new setting in `Policy`, and let the bot meet itself with and without.
 
+### How do the built-in decks play?
+
+```sh
+krosplus sim styles --games 506                         # every deck against every other, once with each going first
+```
+
+Both sides are played by the bot of an offline match. For each deck: how much life it takes from the enemy Dofus in its
+first 7 turns (this orders the decks from cautious to aggressive), how often it wins, how long its matches are, which
+cards damage the Dofus, which it plays whenever it draws them, and which two it plays in the same turn more often than
+chance would. The game shows this in the *STATS* tab of a deck, from `sim/DeckStyles.g.cs`. **Measure again when
+the bot, a built-in deck or its policy changes**; about 2,000 matches make the numbers steady. One process uses the processor
+badly here, so start several, each with its own seed, and add up what they write:
+
+```sh
+for k in 1 2 3 4 5 6 7 8; do krosplus sim styles --games 253 --jobs 1 --seed ${k}0000 --out part$k.json & done; wait
+krosplus sim styles part*.json --out sim/DeckStyles.g.cs
+```
+
 ### Reading the numbers
 
 - **Cards that share a name are told apart by their stars**, as the game shows them: `Adamai#1` (4 AP), `Adamai#2` (6 AP)
@@ -189,6 +207,7 @@ sim/CardDef.cs                 what a card can define: its stats and one functio
 sim/Cards/*.cs                 the cards
 sim/CardTable.g.cs             names, ids and stats of all the game's cards, for those not in Cards/
 sim/Decks.Rafuu.cs             the built-in decks, by Rafuu, and how the bot plays each
+sim/DeckStyle.cs               how each of them plays, as measured (DeckStyles.g.cs, by `sim styles`)
 sim/Game.Aims.cs               what each card may be played on, by the game's own numbers
 sim/Runner.cs                  the referee, what a player may see (SeenBy), and IPlayer for a player of your own
 sim/Bot.cs                     the quick bot and its Policy
@@ -238,7 +257,10 @@ file, where the mod puts it.
 
 *OFFLINE* on the Play screen, above *TRAINING*, opens a second page with the opponent's god and deck, on
 two tabs: *Built-in decks* (with the game's starter deck), where it opens, and *My decks*. *VIEW DECK*
-shows the cards of the chosen one, in the window of the match history's decks. The match is the game's own fight screen
+shows the cards of the chosen one, in the window of the match history's decks, and in a second tab, *STATS*, how it
+plays (`mod/src/DeckStats.cs`): only what was measured, so your own decks have just their costs there. The chosen deck's style
+and difficulty also stand beside the button, and its name and style under the opponent's name while the match loads
+and when you point at that name. The match is the game's own fight screen
 (`mod/src/OfflineMenu.cs`, `mod/src/Offline.cs`):
 
 - As in a [replay](how-it-works.md#replays), the game is given a connection with no socket behind it. What the

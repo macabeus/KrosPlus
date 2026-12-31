@@ -198,4 +198,15 @@ public class SimCliTests : IDisposable
         Assert.NotEqual("choice", (string)o["phase"]!);
         Assert.Contains("choice (", Sim("play", "log", "c").Out);
     }
+
+    [Fact]
+    public void Styles_measures_how_the_built_in_decks_play()
+    {
+        string part = Path.Combine(dir, "part.json"), code = Path.Combine(dir, "styles.cs");
+        var one = Json("styles", "--games", "1", "--jobs", "1", "--out", part);
+        Assert.Equal(2, one["decks"]!.AsArray().Count);                      // the two decks that played
+        var both = Json("styles", part, part, "--out", code);                // two parts add up
+        Assert.All(both["decks"]!.AsArray(), d => Assert.Equal(2, (int)d!["matches"]!));
+        Assert.Contains((string)both["decks"]![0]!["deck"]!, File.ReadAllText(code));
+    }
 }

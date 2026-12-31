@@ -117,6 +117,8 @@ namespace KrosPlus
         readonly OpponentDeckProvider provider = new OpponentDeckProvider();
         readonly Dictionary<(God, bool), Deck> left = new Dictionary<(God, bool), Deck>();     // the deck chosen on a tab when it was closed
         GameObject builtInTab, mineTab, nothing, view;
+        Text style, difficulty;                         // of the chosen deck, on both sides of VIEW DECK
+        Deck told;
         readonly List<GameObject> squares = new List<GameObject>();     // the places without a deck
         bool starting;
 
@@ -232,7 +234,35 @@ namespace KrosPlus
             at.anchoredPosition = new Vector2(0f, -249f);
             foreach (var t in view.GetComponentsInChildren<Text>(true)) t.text = "VIEW DECK";
             foreach (var b in view.GetComponentsInChildren<Button>(true)) { b.interactable = true; b.onClick.AddListener(View); }
+            Text Beside(string label, float x)
+            {
+                var note = Instantiate(nothing, list.parent, false);
+                note.name = "KrosPlus " + label;
+                note.SetActive(true);
+                var t = note.GetComponent<Text>();
+                (t.text, t.fontSize, t.alignment, t.supportRichText) = ("", 24, TextAnchor.MiddleCenter, true);
+                (t.horizontalOverflow, t.verticalOverflow) = (HorizontalWrapMode.Overflow, VerticalWrapMode.Overflow);
+                var place = (RectTransform)note.transform;
+                place.anchorMin = place.anchorMax = place.pivot = new Vector2(0.5f, 0.5f);
+                place.sizeDelta = new Vector2(170f, 70f);
+                place.anchoredPosition = new Vector2(x, -249f);
+                return t;
+            }
+            style = Beside("style", -198f);
+            difficulty = Beside("difficulty", 198f);
             ShowTab();
+        }
+
+        // How the chosen deck plays, for a built-in one.
+        void Update()
+        {
+            var deck = pages.UI != null ? pages.UI.Deck : null;
+            if (style == null || ReferenceEquals(deck, told)) return;
+            told = deck;
+            var how = deck == null || provider.Mine ? null : DeckStyle.Of(OfflineCatalog.Of(deck));
+            string Note(string title, string value) => "<size=17><color=#99A3C7>" + title + "</color></size>\n" + value;
+            style.text = how == null ? "" : Note("STYLE", how.Name);
+            difficulty.text = how == null ? "" : Note("DIFFICULTY", how.Difficulty + " of 5");
         }
 
         const int Squares = 8;                              // two rows of four
@@ -245,7 +275,7 @@ namespace KrosPlus
             if (deck == null || starting) return;
             var sim = OfflineCatalog.Of(deck);
             string whose = provider.Mine ? "your deck" : sim == null ? "starter deck" : "by " + sim.Author + " · krosmaga.tools";
-            FindObjectOfType<ReplayUI>().OpenDeckView(deck.Name, deck.God + " · " + whose, deck.CardGuids.Select(c => c.Value), sim?.Page);
+            FindObjectOfType<ReplayUI>().OpenDeckView(deck.Name, deck.God + " · " + whose, deck.CardGuids.Select(c => c.Value), sim?.Page, DeckStyle.Of(sim));
         }
 
         static GameObject Tab(Button look, Text place, string label, float x, Action open)
@@ -377,6 +407,7 @@ namespace KrosPlus
                 BotLook = look.ContainsKey((int)CustomisationSlotType.Pedestal) ? look : null,
                 Human = random.Next(2), Seed = (ulong)random.Next()
             };
+            Offline.Opponent = sim;
             if (Offline.Start(options)) yield break;
 
             versus.Close();

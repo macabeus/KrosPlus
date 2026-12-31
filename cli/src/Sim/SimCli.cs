@@ -26,6 +26,8 @@ Measure:
               [--vs <decks>]         another deck: the same one with --swap and --policy applied
   sim arena <bot> <bot>...           Which bot plays better? Pairs of matches with the same decks and
                                      shuffles, sides swapped. Three or more bots: a rating for each
+  sim styles [--games <n>]           How the built-in decks play: cautious or aggressive, how long, with
+                                     which cards; --out sim/DeckStyles.g.cs is what the game shows
   sim game <deck> --vs <deck>        One match, turn by turn; --decisions adds what the bot weighed
 
   sim check [match ids]              Plays the matches you recorded again and lists where the simulator
@@ -99,11 +101,11 @@ and how to change cards or the bot.
         ("wide_worlds", "think: in how many guesses of the hidden cards that quick look is taken"),
         ("ideas", "think: so many ways to play each card that the formula passes over are added by the network; 0: none"),
         ("sooner", "think: how much less a win is worth (0 to 1) for each turn it takes"),
-        ("reply", "think, network: among how many plays the network chooses inside a playout; 0: the formula alone"),
-    };
         ("push", "think, network, style: what each life taken from the enemy Dofus adds to the chance to win (0.02: a more aggressive deck)"),
         ("guard", "think, network, style: what each life lost on its own Dofus takes off"),
         ("hoard", "think, network, style: what each card still in hand adds"),
+        ("reply", "think, network: among how many plays the network chooses inside a playout; 0: the formula alone"),
+    };
 
     static bool json;
 
@@ -123,6 +125,7 @@ and how to change cards or the bot.
                 case "run": return RunDeck(a);
                 case "compare": return Compare(a);
                 case "arena": var (result, text) = SimArena.Run(a); return Finish(a, result, text);
+                case "styles": var (styles, table) = SimStyles.Run(a); if (json) Print(styles); else table(); break;
                 case "game": return OneGame(a);
                 case "play": Play(a); break;
                 case "check": a.Only("check", "--card", "--limit", "--verbose", "--jobs"); SimCheck.Run(a); break;
