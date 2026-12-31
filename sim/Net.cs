@@ -20,7 +20,7 @@ namespace KrosPlus.Sim
         readonly int nc, r1, r2, g1, g2;
         readonly float[] ec, eh, a, a0, b, b0, c, c0, d, d0, e, e0, s;
         readonly Dictionary<string, short> index = new Dictionary<string, short>();
-        [ThreadStatic] static float[] x, row, h1, h2, gl, k1, k2;
+        [ThreadStatic] static float[] x, row, h1, gl, k1, k2;
         [ThreadStatic] static short[] id;
 
         static readonly Lazy<Net> built = new Lazy<Net>(() =>
@@ -60,6 +60,7 @@ namespace KrosPlus.Sim
         }
 
         // y = max(0, x M + b); most of x is zero. Four inputs at a time, added in the same order: the same bits as one by one.
+        // The game's Mono knows Vector4 as an instruction but not Vector<T>, which is 37 times slower there.
         static unsafe void Layer(float[] x, int n, float[] M, float[] b, float[] y, int m)
         {
             Array.Copy(b, y, m);
@@ -67,30 +68,97 @@ namespace KrosPlus.Sim
             fixed (float* X = x, W = M, Y = y)
             {
                 for (int i = 0; i < n; i++) if (X[i] != 0) at[k++] = i;
-                int w = Vector<float>.Count, whole = m - m % w, q = 0;
-                for (; q + 4 <= k; q += 4)
-                {
-                    float* A = W + at[q] * m, B = W + at[q + 1] * m, C = W + at[q + 2] * m, D = W + at[q + 3] * m;
-                    float a = X[at[q]], bb = X[at[q + 1]], c = X[at[q + 2]], d = X[at[q + 3]];
-                    var va = new Vector<float>(a); var vb = new Vector<float>(bb); var vc = new Vector<float>(c); var vd = new Vector<float>(d);
-                    int j = 0;
-                    for (; j < whole; j += w) V(Y + j) = V(Y + j) + va * V(A + j) + vb * V(B + j) + vc * V(C + j) + vd * V(D + j);
-                    for (; j < m; j++) Y[j] = Y[j] + a * A[j] + bb * B[j] + c * C[j] + d * D[j];
-                }
-                for (; q < k; q++)
-                {
-                    float* A = W + at[q] * m; float a = X[at[q]]; var va = new Vector<float>(a); int j = 0;
-                    for (; j < whole; j += w) V(Y + j) = V(Y + j) + va * V(A + j);
-                    for (; j < m; j++) Y[j] += a * A[j];
-                }
-                int t = 0;
-                for (; t < whole; t += w) V(Y + t) = Vector.Max(V(Y + t), Vector<float>.Zero);
-                for (; t < m; t++) if (Y[t] < 0) Y[t] = 0;
+                int done = 0;
+                if (Vector.IsHardwareAccelerated) done = Wide(X, at, k, W, Y, m);
+                else if (four) done = Four(X, at, k, W, Y, m);
+                // what does not fill a vector; every step rounded to a float, as in the vectors
+                for (int q = 0; q < k && done < m; q++) { float a = X[at[q]]; float* A = W + at[q] * m; for (int j = done; j < m; j++) Y[j] = (float)(Y[j] + (float)(a * A[j])); }
+                for (int j = 0; j < m; j++) if (Y[j] < 0) Y[j] = 0;
             }
+        }
+
+        static readonly bool four = HasFour();
+        static bool HasFour() { try { return Try(); } catch (Exception) { return false; } }           // a game without System.Numerics.dll
+        [MethodImpl(MethodImplOptions.NoInlining)] static bool Try() => new Vector4(1).X == 1;
+
+        static unsafe int Wide(float* X, int* at, int k, float* W, float* Y, int m)
+        {
+            int w = Vector<float>.Count, whole = m - m % w, q = 0;
+            for (; q + 4 <= k; q += 4)
+            {
+                float* A = W + at[q] * m, B = W + at[q + 1] * m, C = W + at[q + 2] * m, D = W + at[q + 3] * m;
+                var a = new Vector<float>(X[at[q]]); var b = new Vector<float>(X[at[q + 1]]); var c = new Vector<float>(X[at[q + 2]]); var d = new Vector<float>(X[at[q + 3]]);
+                for (int j = 0; j < whole; j += w) V(Y + j) = V(Y + j) + a * V(A + j) + b * V(B + j) + c * V(C + j) + d * V(D + j);
+            }
+            for (; q < k; q++)
+            {
+                float* A = W + at[q] * m; var a = new Vector<float>(X[at[q]]);
+                for (int j = 0; j < whole; j += w) V(Y + j) = V(Y + j) + a * V(A + j);
+            }
+            return whole;
+        }
+
+        static unsafe int Four(float* X, int* at, int k, float* W, float* Y, int m)
+        {
+            int n = m / 4, q = 0;
+            var y = (Vector4*)Y;
+            for (; q + 4 <= k; q += 4)
+            {
+                Vector4* A = (Vector4*)(W + at[q] * m), B = (Vector4*)(W + at[q + 1] * m), C = (Vector4*)(W + at[q + 2] * m), D = (Vector4*)(W + at[q + 3] * m);
+                var a = new Vector4(X[at[q]]); var b = new Vector4(X[at[q + 1]]); var c = new Vector4(X[at[q + 2]]); var d = new Vector4(X[at[q + 3]]);
+                for (int j = 0; j < n; j++) y[j] = y[j] + a * A[j] + b * B[j] + c * C[j] + d * D[j];
+            }
+            for (; q < k; q++)
+            {
+                var A = (Vector4*)(W + at[q] * m); var a = new Vector4(X[at[q]]);
+                for (int j = 0; j < n; j++) y[j] = y[j] + a * A[j];
+            }
+            return 4 * n;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static unsafe ref Vector<float> V(float* p) => ref *(Vector<float>*)p;
+
+        // What the first network said of the last rows it saw: from one position to the next most rows stay as they are.
+        const int KEPT = 64;
+        sealed class Rows
+        {
+            public Net Of;
+            public readonly float[][] In = new float[KEPT][], Out = new float[KEPT][];
+            public readonly short[][] Ids = new short[KEPT][];
+            public readonly int[] Hash = new int[KEPT];
+        }
+        [ThreadStatic] static Rows rows;
+
+        // r2 numbers for row r.
+        float[] Row(float[] x, short[] id, int r)
+        {
+            if (rows == null || rows.Of != this) rows = new Rows { Of = this };
+            int from = r * NetInput.ROW, ids = r * 8, hash = 17;
+            for (int q = 0; q < 8; q++) hash = hash * 31 + id[ids + q];
+            for (int i = 0; i < NetInput.ROW; i++) if (x[from + i] != 0) hash = hash * 31 + i * 1009 + (int)(x[from + i] * 60);
+            int k = (hash ^ hash >> 15) & KEPT - 1;
+            if (rows.Out[k] != null && rows.Hash[k] == hash && Same(rows.In[k], rows.Ids[k], x, from, id, ids)) return rows.Out[k];
+            Array.Copy(x, from, row, 0, NetInput.ROW);
+            for (int q = 0; q < 8; q++)
+            {
+                int c = id[ids + q]; if (c < 0) c = nc - c;
+                for (int j = 0; j < E; j++) row[NetInput.ROW + q * E + j] = c == 0 ? 0 : ec[c * E + j];
+            }
+            var y = rows.Out[k] ??= new float[r2];
+            Layer(row, RI, a, a0, h1, r1); Layer(h1, r1, b, b0, y, r2);
+            Array.Copy(x, from, rows.In[k] ??= new float[NetInput.ROW], 0, NetInput.ROW);
+            Array.Copy(id, ids, rows.Ids[k] ??= new short[8], 0, 8);
+            rows.Hash[k] = hash;
+            return y;
+        }
+
+        static bool Same(float[] a, short[] ai, float[] x, int from, short[] id, int ids)
+        {
+            for (int q = 0; q < 8; q++) if (ai[q] != id[ids + q]) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != x[from + i]) return false;
+            return true;
+        }
 
         public double LogOdds(Game g, int p)
         {
@@ -103,20 +171,13 @@ namespace KrosPlus.Sim
         {
             row ??= new float[RI];
             if (h1 == null || h1.Length != r1) h1 = new float[r1];
-            if (h2 == null || h2.Length != r2) h2 = new float[r2];
             if (gl == null || gl.Length != GL + 2 * H + r2) gl = new float[GL + 2 * H + r2];
             if (k1 == null || k1.Length != g1) k1 = new float[g1];
             if (k2 == null || k2.Length != g2) k2 = new float[g2];
             Array.Clear(gl, 0, gl.Length);
             for (int r = 0; r < 5; r++)
             {
-                Array.Copy(x, r * NetInput.ROW, row, 0, NetInput.ROW);
-                for (int q = 0; q < 8; q++)
-                {
-                    int k = id[r * 8 + q]; if (k < 0) k = nc - k;
-                    for (int j = 0; j < E; j++) row[NetInput.ROW + q * E + j] = k == 0 ? 0 : ec[k * E + j];
-                }
-                Layer(row, RI, a, a0, h1, r1); Layer(h1, r1, b, b0, h2, r2);
+                var h2 = Row(x, id, r);
                 for (int j = 0; j < r2; j++) gl[GL + 2 * H + j] += h2[j];
             }
             double z = e0[0];

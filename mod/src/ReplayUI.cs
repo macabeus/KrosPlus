@@ -4,7 +4,8 @@
 //    in the main menu;
 //  * the match history table, framed like the game's menus, with Decks (MatchDecks.cs) and Replay
 //    buttons on each match;
-//  * during a replay, a small bar: turn, pause, speed, the opponent's hidden cards, leave;
+//  * during a replay, its controls and the match review (ReviewUI.cs);
+//  * at the end of a match, its numbers and a button to replay it (MatchEnd.cs);
 //  * the KrosPlus settings, from an item in the game's own menu (SettingsUI.cs).
 //
 // Copies keep the game's look (sprites, fonts, colours, hover and click animations) but lose the
@@ -26,10 +27,9 @@ namespace KrosPlus
     {
         static readonly BindingFlags Field = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
-        GameObject topButton, canvasRoot, table, bar;
+        GameObject topButton, canvasRoot, table;
         RectTransform rowsContent;
-        Text barTurn, barPause, barCards, footer, message;
-        readonly List<Text> speedLabels = new List<Text>();
+        Text footer, message;
         GameMenuUI gameMenu;
         Font font;
         Sprite iconSprite;
@@ -57,9 +57,8 @@ namespace KrosPlus
                 if (!inMenu && table != null && table.activeSelf) CloseTable();
 
                 bool showBar = Replayer.Active && OmgMain.FrontGameUI != null;
-                if (showBar && bar == null) MakeBar();
-                if (bar != null && bar.activeSelf != showBar) bar.SetActive(showBar);
-                if (showBar) RefreshBar();
+                UpdateReview(showBar);
+                UpdateMatchEnd();
 
                 ClaimEscape((settings != null && settings.activeSelf) || (table != null && table.activeSelf) || (browser != null && browser.activeSelf) || deckView != null);
                 if (Replayer.Active && Input.GetKeyDown(KeyCode.Space)) Replayer.TogglePause();
@@ -405,6 +404,7 @@ namespace KrosPlus
                     {
                         db.Run("DELETE FROM events WHERE match_id = ?", id);
                         db.Run("DELETE FROM messages WHERE match_id = ?", id);
+                        db.Run("DELETE FROM reviews WHERE match_id = ?", id);
                         db.Run("DELETE FROM matches WHERE id = ?", id);
                         db.Exec("COMMIT");
                     }
@@ -421,13 +421,14 @@ namespace KrosPlus
             }
         }
 
-        // A button with a picture instead of a word: a copy of the game popup's pink button.
-        void IconBtn(Transform parent, Sprite icon, float x, float y, float w, float h, Action onClick)
+        // A button with a picture instead of a word: a copy of the game popup's button.
+        Image IconBtn(Transform parent, Sprite icon, float x, float y, float w, float h, Action onClick, bool pink = true)
         {
-            var text = Btn(parent, "", x, y, w, h, onClick, 10, pink: true);
+            var text = Btn(parent, "", x, y, w, h, onClick, 10, pink);
             var img = Node("Icon", text.transform.parent).AddComponent<Image>();
             img.sprite = icon; img.preserveAspect = true; img.raycastTarget = false;
             Place(img.gameObject, 0, 1, h - 14f, h - 14f);
+            return img;
         }
 
         void Watch(long id)
@@ -483,38 +484,6 @@ namespace KrosPlus
             if (secs == null) return "–";
             var s = (int)Convert.ToDouble(secs, CultureInfo.InvariantCulture);
             return (s / 60) + ":" + (s % 60).ToString("00");
-        }
-
-        // ---- the bar during a replay -------------------------------------------------------
-
-        void MakeBar()
-        {
-            EnsureCanvas();
-            bar = Node("Replay bar", canvasRoot.transform);
-            var rt = bar.GetComponent<RectTransform>();
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f); rt.pivot = new Vector2(0.5f, 1f);
-            rt.sizeDelta = new Vector2(800, 64); rt.anchoredPosition = new Vector2(0, -112);
-            Frame(bar);
-            Label(bar.transform, "REPLAY", 30, TextAnchor.MiddleLeft, titleColor, -330, 0, 110, 60, title: true);
-            barTurn = Label(bar.transform, "", 21, TextAnchor.MiddleLeft, Color.white, -230, 0, 130, 60);
-            barPause = Btn(bar.transform, "PAUSE", -90, 0, 108, 44, Replayer.TogglePause, 20);
-            speedLabels.Clear();
-            for (int i = 0; i < Replayer.Speeds.Length; i++)
-            {
-                float s = Replayer.Speeds[i];
-                speedLabels.Add(Btn(bar.transform, s.ToString(CultureInfo.InvariantCulture) + "×", 4 + i * 54, 0, 50, 44, () => Replayer.SetSpeed(s), 22));
-            }
-            barCards = Btn(bar.transform, "HIDE CARDS", 218, 0, 146, 44, ReplayHidden.Toggle, 18);
-            Btn(bar.transform, "LEAVE", 342, 0, 96, 44, Leave, 20, pink: true);
-        }
-
-        void RefreshBar()
-        {
-            barTurn.text = "Turn " + Math.Max(Replayer.Turn, 0) + " / " + Replayer.LastTurn;
-            barPause.text = Replayer.Paused ? "PLAY" : "PAUSE";
-            barCards.text = ReplayHidden.Shown ? "HIDE CARDS" : "SHOW CARDS";
-            for (int i = 0; i < speedLabels.Count; i++)
-                speedLabels[i].color = Math.Abs(Replayer.Speeds[i] - Replayer.Speed) < 0.01f ? new Color(1f, 0.85f, 0.35f) : Color.white;
         }
 
         // The same as the game menu's "Stop watching".
@@ -645,13 +614,54 @@ namespace KrosPlus
     // Pictures KrosPlus draws itself, in the game's icon style: white with a dark blue edge.
     static class Icons
     {
-        static Sprite replay, bin, star, panel;
+        static Sprite replay, bin, star, panel, dot;
+
+        /// A plain white circle, to be tinted.
+        public static Sprite Dot()
+        {
+            if (dot != null) return dot;
+            const int N = 64;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                    px[y * N + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(31.5f - new Vector2(x + 0.5f - N / 2f, y + 0.5f - N / 2f).magnitude));
+            tex.SetPixels(px);
+            tex.Apply();
+            return dot = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        }
 
         public static Sprite Replay() => replay != null ? replay : replay = Draw(Shape);
 
         public static Sprite Star() => star != null ? star : star = Draw(StarShape);
 
         public static Sprite Bin() => bin != null ? bin : bin = Draw(BinShape);
+
+        static readonly Dictionary<string, Sprite> others = new Dictionary<string, Sprite>();
+        static Sprite Kept(string name, Func<Vector2, float> shape) => others.TryGetValue(name, out var s) && s != null ? s : others[name] = Draw(shape);
+
+        public static Sprite Play() => Kept("play", p => Triangle(p, new Vector2(38, 24), new Vector2(38, 104), new Vector2(104, 64)) - 3f);
+        public static Sprite Pause() => Kept("pause", p => Mathf.Min(Box(p, new Vector2(43, 64), new Vector2(12, 38), 4f), Box(p, new Vector2(85, 64), new Vector2(12, 38), 4f)));
+        public static Sprite Cross() => Kept("cross", p => Mathf.Min(Line(p, new Vector2(32, 32), new Vector2(96, 96)), Line(p, new Vector2(32, 96), new Vector2(96, 32))) - 10f);
+        public static Sprite Back() => Kept("back", p => Chevron(new Vector2(128 - p.x, p.y)));
+        public static Sprite Next() => Kept("next", Chevron);
+        public static Sprite Eye() => Kept("eye", EyeShape);
+        public static Sprite EyeShut() => Kept("shut", p =>
+        {
+            float bar = Line(p, new Vector2(26, 24), new Vector2(102, 104));
+            return Mathf.Min(Mathf.Max(EyeShape(p), 13f - bar), bar - 6f);
+        });
+
+        static float Chevron(Vector2 p) => Mathf.Min(Line(p, new Vector2(48, 28), new Vector2(84, 64)), Line(p, new Vector2(48, 100), new Vector2(84, 64))) - 10f;
+
+        // The outline of an eye (where two circles meet) and its pupil.
+        static float EyeShape(Vector2 p)
+        {
+            float lens = Mathf.Max((p - new Vector2(64, 24)).magnitude, (p - new Vector2(64, 104)).magnitude) - 67f;
+            return Mathf.Min(Mathf.Abs(lens + 5f) - 5f, (p - new Vector2(64, 64)).magnitude - 13f);
+        }
+
+        static float Line(Vector2 p, Vector2 a, Vector2 b) => (p - a - (b - a) * Mathf.Clamp01(Vector2.Dot(p - a, b - a) / (b - a).sqrMagnitude)).magnitude;
 
         // White with a dark blue edge, from a distance function (negative inside).
         static Sprite Draw(Func<Vector2, float> shape)

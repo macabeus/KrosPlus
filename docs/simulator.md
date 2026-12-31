@@ -184,6 +184,37 @@ The same messages do not prove that the game shows them well: look at it in an o
 `sim deck` and `sim cards` say when a card's effect is not simulated: such a card is played as its cost
 and stats alone. `run` and `compare` repeat it as a note.
 
+## The match review
+
+`krosplus sim review [latest|match ids]` judges the plays of a recorded match; a replay shows the same
+in the game. The code is in `sim/Review`:
+
+1. `Recording` plays the match again from its messages (`sim check` uses it too) and cuts it into
+   decisions: a turn, or a part of one when a play showed something new (a drawn card, a die, a Dofus).
+2. `Planner.Review` looks for the best ideas as the offline bot does, and plays up to five of them and
+   what you did in the same 48 (when it matters 96) guesses of what was hidden. The guesses do not depend
+   on the real hidden cards, the real Dofus or the real order of your deck; a test holds it to that.
+3. A difference of 4 points or more gets a second look: both plays again, in 48 to 112 new guesses, until the answer
+   is clear, and now both sides think about every one of the next three turns; then the network judges. Its chances replace those of the first look.
+   Only a difference of more than 2.5 standard errors, and as large as the table says, gets a mark; else it is "too close to call" (`=`).
+
+| Mark | When |
+|---|---|
+| `??` blunder, `?` mistake | 10 points or more, 6 to 10 points below the best idea |
+| `!!` brilliant | 6 points or more above all the bot found |
+| `!` great | as good as the best idea, and every other idea 10 points or more worse |
+
+The reason given is counted, not guessed: what differed by the end of the next turn in those simulated matches
+(`Facts`). Luck is what a draw, a die or a card effect was worth against the average of all that could
+have come, the dice thrown as either turn ends included (Arty Romi, or the Comen Goe that dies in a fight: the same
+end of turn is played with the dice that fell and with others); over 24 matches it averages out near 0, as it should. The chances are those of bot against bot, and
+an idea the bot does not find is not missed by it: a mark is a reason to look, not a proof.
+
+How good are the marks? 129 decisions of ranked matches, most of them marked, were also played 128 times to the end by a stronger bot (2.5 minutes
+of processor time each); none of them had been used to choose the rules above. Of the 104 marks none was clearly wrong, and one in fifteen made no difference;
+the size of the second look's differences agrees with those results at a correlation of 0.92 (1 is perfect). About three in four of the losses of 8 points
+or more get a mark. Reviewed again with other luck, three marks in four come back; those near a limit may not.
+
 ## Playing against the bot in the terminal
 
 ```sh
@@ -268,7 +299,8 @@ neither its name nor its style is shown then. The match is the game's own fight 
 - As in a [replay](how-it-works.md#replays), the game is given a connection with no socket behind it. What the
   game sends (play a card, end the turn) goes to a `LiveMatch` in a thread of its own, and the messages that
   it answers are handed to the game. Nothing of the match reaches Ankama's server.
-- So there is no reward, quest or rank, and the match is not in the match history. You must still be
+- So there is no reward, quest or rank. The match is saved in the match history as `game_type` `Offline`, with a
+  replay and a review like the others; `sim check` leaves it out, as the server had no part in it. You must still be
   logged in: the game does not reach the Play screen otherwise.
 - The game drops a whole message when one field that it insists on is missing, a 0 included. `sim/Live/Needs.cs` lists them for
   every event, and the tests check it.

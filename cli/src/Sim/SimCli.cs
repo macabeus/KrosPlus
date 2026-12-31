@@ -34,6 +34,12 @@ Measure:
                                      differs from the game, on the board and in the messages it
                                      would animate (--card <name>, --verbose, --limit <n>)
 
+  sim review [latest|match ids]      How good were your plays? The chance to win at each decision, the
+                                     mistakes and the brilliant plays with better ideas and reasons,
+                                     and the luck; only from what you could know then. About 10 seconds
+                                     per match. --limit <n> last matches, --verbose every decision,
+                                     --save keeps it for the replay in the game, --force does it again
+
 Play it yourself against the bot, one command at a time:
   sim play new <deck> --vs <deck>    Start; prints the match's id (or name it with --id)
   sim play mulligan <id> 0,2         Replace starting cards 0 and 2 (none: keep all)
@@ -129,6 +135,7 @@ and how to change cards or the bot.
                 case "game": return OneGame(a);
                 case "play": Play(a); break;
                 case "check": a.Only("check", "--card", "--limit", "--verbose", "--jobs"); SimCheck.Run(a); break;
+                case "review": var (review, told) = SimReview.Run(a); if (json) Print(review); else Console.Write(told); break;
                 default: throw new CliError($"unknown command: sim {a.Word(0)}. Run: krosplus sim help");
             }
             return 0;

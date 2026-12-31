@@ -123,6 +123,29 @@ public class HistoryTests : IDisposable
     }
 
     [Fact]
+    public void A_layout_4_file_gets_the_table_for_reviews()
+    {
+        Seed();
+        var review = new KrosPlus.Sim.Review.MatchReview { Me = 1, EnemyDice = 0.02 };
+        var h = new HistoryFile(Db);
+        using (var db = new KrosPlus.Sqlite(Db))
+        {
+            db.Exec("DROP TABLE reviews");
+            db.Run("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')");
+        }
+        Assert.Null(h.Review(2));
+        Assert.Throws<CliError>(() => h.SaveReview(2, review));
+        using (var db = new KrosPlus.Sqlite(Db)) KrosPlus.HistorySchema.Prepare(db);
+        Assert.Null(h.Review(2));
+        h.SaveReview(2, review);
+        h.SaveReview(2, review);                        // again: replaced
+        Assert.Equal(review.ToJson(), h.Review(2)!.ToJson());
+        using (var db = new KrosPlus.Sqlite(Db)) db.Run("UPDATE reviews SET engine = engine + 1");
+        Assert.Null(h.Review(2));                       // of another engine: to be done again
+        using (var db = new KrosPlus.Sqlite(Db)) Assert.Equal(2L, db.Scalar("SELECT COUNT(*) FROM matches"));
+    }
+
+    [Fact]
     public void Match_cards_tells_deck_cards_from_made_ones()
     {
         Seed();

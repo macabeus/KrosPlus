@@ -134,11 +134,12 @@ namespace KrosPlus.Sim.Cards
             if (ctx.Target != null) game.Transform(ctx.Target, Black, owner: ctx.Player, source: "Bow Meow");
         }
 
+        static readonly Bonus goultard = new Bonus { Attack = 2, Mp = 1 };
         static Bonus GoultardAura(Game game, Minion me, Minion other)
         {
             if (other.Owner != me.Owner) return null;
             // the engine keeps walls at 0 MP
-            return new Bonus { Attack = 2, Mp = 1 };
+            return goultard;
         }
 
         static int DieAlrightCost(Game game, int player, int cost) => Math.Max(0, cost - game.CountTag(player, "bow_meow"));

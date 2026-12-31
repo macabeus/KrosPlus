@@ -4,8 +4,8 @@
 // Like a replay, the match runs on a connection that has no socket (ReplayConnection's base set-up):
 // what the game writes goes to a LiveMatch, which plays it in a thread of its own, and the match's
 // messages are handed to the game's frames. The real connection is set aside, never written to by
-// the match, and put back at the end. ReplayConnection is also what the match history refuses to
-// record, so an offline match leaves no trace there.
+// the match, and put back at the end. The match history does not listen to a ReplayConnection: it is
+// handed each message of the match as the game takes it, and saves it as game type "Offline".
 
 using System;
 using System.Collections.Concurrent;
@@ -37,6 +37,8 @@ namespace KrosPlus
         public static string Error { get; private set; }
         /// The built-in deck the opponent plays, shown under its name. Null for another deck, and for a random opponent, which stays a surprise.
         public static Sim.Deck Opponent;
+        /// The deck the player plays it with, for the match history.
+        internal static DeckCards Deck { get; private set; }
         static OmgServerConnection real;
         static OfflineConnection conn;
         static ChatOccupation occupation;
@@ -45,7 +47,7 @@ namespace KrosPlus
         public static ChatOccupation Occupation => occupation ?? ChatOccupation.Idle;
 
         // Starts the match that the player set up on the two pages of OfflineMenu.cs.
-        public static bool Start(LiveOptions options)
+        public static bool Start(LiveOptions options, DeckCards deck)
         {
             Error = null;
             if (Active || Replayer.Active) return false;
@@ -61,6 +63,7 @@ namespace KrosPlus
                 var me = OmgMain.PlayerProfile;
                 if (me?.NickNameWithTag != null) options.HumanName = me.NickNameWithTag.Nickname;
                 if (me?.PlayerRank != null) options.HumanLevel = me.PlayerRank.Level;
+                Deck = deck;
                 conn.Launch(options);
                 NameOpponent(options.BotName);
 
@@ -234,6 +237,7 @@ namespace KrosPlus
         {
             if (m == null || !playing || !commands.Contains(m.GetType().Name)) return;       // chat, emotes, pings: dropped
             string json = MessageJson.Format(m);
+            Recorder.OfflineSent(m);
             Debug.Log("[KrosPlus] offline > " + m.GetType().Name + " " + json);
             asked.Add(Command(m.GetType().Name, JObject.Parse(json)));
         }
@@ -276,6 +280,7 @@ namespace KrosPlus
 
         void Taken(IMessage m)
         {
+            Recorder.TakeOffline(m, Offline.Deck);
             queue.Dequeue();
             delivered++;
             waitingSince = -1f;

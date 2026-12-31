@@ -326,6 +326,23 @@ namespace KrosPlus
             return false;   // never takes a message away from the game
         }
 
+        /// A message of an offline match, as the game took it: such a match is on no connection of the server.
+        public static void TakeOffline(IMessage m, DeckCards deck)
+        {
+            if (!Settings.MatchHistory || Replayer.Active) return;
+            offlineDeck = deck;
+            try { Handle(m); }
+            catch (Exception e) { Debug.LogWarning("[KrosPlus] record: " + e.Message); }
+            finally { offlineDeck = null; }
+        }
+        static DeckCards offlineDeck;                    // set while a message of an offline match is saved
+
+        /// What the player sent in an offline match: only the mulligan choice is kept, as in the others.
+        public static void OfflineSent(IMessage m) { if (m?.GetType().Name == "MulliganChoiceCmd") sent.Enqueue(new Sent { Message = m, T = clock.ElapsedMilliseconds }); }
+
+        /// The last match of the player's that came to its end since the game started, 0 if none did.
+        public static long LastFinished { get; private set; }
+
         static void Handle(IMessage m)
         {
             switch (m)
@@ -356,6 +373,7 @@ namespace KrosPlus
                     break;
             }
             if (matchId == 0) return;
+            if (Offline.Active && offlineDeck == null) return;      // from the server, about something else
 
             if (Private(m)) return;
             if (m.GetType().Name == "SessionCreationResult") { m = Reconnected(m); if (m == null) return; }
@@ -425,6 +443,7 @@ namespace KrosPlus
         static void Begin(GameStartedEvent gs, bool rejoined)
         {
             myIndex = gs.MyIndex;
+            LastFinished = 0;
             msgSeq = evtSeq = 0; turn = 0; turnPlayer = -1; closeAt = 0; eventsFight = null; sawFight = false; outSince = -1f;
             signature = Signature(gs);
             instances.Clear();
@@ -434,11 +453,11 @@ namespace KrosPlus
             var opp = gs.Players.FirstOrDefault(p => p.Index != gs.MyIndex);
             bool watched = false, oppAi = false;
             try { watched = MainStateMachine.Instance.CurrentState is FightState fs && fs.IsSpectator; } catch { }
-            string gameType = gs.GameType.ToString();
-            oppAi = gameType == "VersusIa" || gameType == "DebugVsAi" || gameType == "IaVsIa" || gameType.EndsWith("HiddenAi", StringComparison.Ordinal)
+            string gameType = offlineDeck != null ? "Offline" : gs.GameType.ToString();       // it plays as a Training match
+            oppAi = gameType == "Offline" || gameType == "VersusIa" || gameType == "DebugVsAi" || gameType == "IaVsIa" || gameType.EndsWith("HiddenAi", StringComparison.Ordinal)
                     || gameType.StartsWith("Unlock", StringComparison.Ordinal) || gameType.StartsWith("Tutorial", StringComparison.Ordinal);
 
-            var deck = watched || me == null ? null : Overlay.MatchDeck(gs.GameType, me.GodId);
+            var deck = watched || me == null ? null : offlineDeck ?? Overlay.MatchDeck(gs.GameType, me.GodId);
             string deckName = null, deckJson = null, deckId = null;
             if (deck != null)
             {
@@ -524,6 +543,7 @@ namespace KrosPlus
             HistoryDb.Post(db => db.Run("UPDATE matches SET result = ?, end_reason = ?, turns = ? WHERE id = ?", result, reason, tn, id));
             Finish();
             closeAt = Time.unscaledTime + 10f;
+            LastFinished = id;
         }
 
         static void Rank(PlayerSeasonalRankUpdateEvent ru)

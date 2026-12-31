@@ -50,6 +50,10 @@ it writes a turn-by-turn log of each match and `summary.md` beside the history f
 losses, and the questions to answer. Judge a card by what it did with the other cards, not by
 the win rate of the matches it was in.
 
+**Reviewing a match.** `krosplus sim review latest --json` judges each decision of a recorded match: marks, chances to
+win, better ideas, reasons and luck. Look here first when the player asks what they did wrong. The marks are
+the bot's opinion, so check them against the board. See "The match review" in [docs/simulator.md](docs/simulator.md).
+
 **Testing ideas with the simulator.** `krosplus sim` plays matches without the game: no server, no
 install, nothing of the player's account is touched. `krosplus sim help` lists the commands; every
 one takes `--json`. The usual path from a question to an answer:

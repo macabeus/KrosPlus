@@ -34,7 +34,7 @@ namespace KrosPlus
             new Feature { Key = "opponentInfo", Title = "Opponent info", On = true,
                 Help = "On the versus screen and when you point at their name: the opponent's win rate, games played, and your earlier matches against them. \"AI\" beside the name when it is the computer." },
             new Feature { Key = "history", Title = "Match history", On = true,
-                Help = "Saves every match on this computer, with a button in the main menu to see and replay them." },
+                Help = "Saves every match on this computer, with a button in the main menu to see, replay and review them." },
         };
 
         public static bool CardTracker => Get("cardTracker");

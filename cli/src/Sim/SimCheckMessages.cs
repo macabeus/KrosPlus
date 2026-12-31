@@ -1,9 +1,8 @@
-using System.Text.Json;
-
 namespace KrosPlus.Cli.Simulator;
 
 using KrosPlus.Sim;
 using KrosPlus.Sim.Live;
+using KrosPlus.Sim.Review;
 using Json = Dictionary<string, object>;
 
 // The second half of `krosplus sim check`: the offline match does the same step from the same position, and the messages
@@ -35,6 +34,8 @@ public sealed partial class SimCheck
     static readonly HashSet<string> alike = new() { "ATTACK_GAINED", "ARMOR_GAINED", "MOVEMENT_POINT_BOOST", "SHOOTER_RANGE", "PROPERTY_UNAPPLIED", "SUMMONING_CHANGED_TEAM" };
 
     static int cardsFrom => 102;                          // instances 2-91 are the decks, 92-101 the Dofus
+
+    (Dictionary<int, string> Objects, HashSet<int> Cards, Dictionary<Cell, int> CardAt, Dictionary<(string, int), int> Values, Dictionary<Cell, int> WallMp, Dictionary<(bool, Cell), int> Laid) objects;
 
     /// <summary>The names of everything on the recorded board, by object, and of every card there is, by instance.</summary>
     (Dictionary<int, string> Objects, HashSet<int> Cards, Dictionary<Cell, int> CardAt, Dictionary<(string, int), int> Values, Dictionary<Cell, int> WallMp, Dictionary<(bool, Cell), int> Laid) RecordedObjects()
@@ -93,7 +94,7 @@ public sealed partial class SimCheck
 
     // ---- the costs shown in the hand ---------------------------------------------------------------
 
-    readonly List<(int Id, int By, bool Set, bool Last, JsonElement Filter)> costs = new();       // what the server told of the player's cards
+    readonly List<(int Id, int By, bool Set, bool Last, JsonItem Filter)> costs = new();       // what the server told of the player's cards
     readonly HashSet<int> offCost = new();                 // cards whose cost already differed: told once
     public int CostsCompared;
 
@@ -107,14 +108,14 @@ public sealed partial class SimCheck
             {
                 if (Type(e) != "PLAYER_CARD_COST_MODIFIED" || I(e, "int1") != me) continue;
                 if (e.TryGetProperty("parentId", out var up) && stopped.Contains(up.GetInt32())) { if (I(e, "sint1") == 0) costs.RemoveAll(c => c.Id == I(e, "int2")); }
-                else costs.Add((I(e, "int2"), I(e, "sint1"), e.TryGetProperty("bool1", out var set) && set.ValueKind == JsonValueKind.True,
-                    e.TryGetProperty("bool2", out var last) && last.ValueKind == JsonValueKind.True, JsonDocument.Parse(e.GetProperty("string1").GetString()!).RootElement));
+                else costs.Add((I(e, "int2"), I(e, "sint1"), e.TryGetProperty("bool1", out var set) && set.ValueKind == JsonKind.True,
+                    e.TryGetProperty("bool2", out var last) && last.ValueKind == JsonKind.True, JsonItem.Parse(e.GetProperty("string1").GetString()!)));
             }
         }
     }
 
     /// <summary>The filters that ever came, by the game's own numbers. Null: one that is not known here.</summary>
-    static bool? Accepts(JsonElement filter, int inst, CardDef d)
+    static bool? Accepts(JsonItem filter, int inst, CardDef d)
     {
         bool minion = d.IsMinion;
         string name = Registry.Plain(d.Name);
@@ -191,29 +192,29 @@ public sealed partial class SimCheck
     /// <summary>One event, from the recording or from the offline match.</summary>
     sealed class Told
     {
-        readonly JsonElement? theirs;
+        readonly JsonItem? theirs;
         readonly Json? ours;
-        public Told(JsonElement e) { theirs = e; }
+        public Told(JsonItem e) { theirs = e; }
         public Told(Json e) { ours = e; }
         object? Get(string k) => ours!.TryGetValue(k, out var v) ? v : null;
-        public string Type => theirs is JsonElement e ? e.GetProperty("eventType").GetString()! : (string)ours!["eventType"];
-        public bool Has(string k) => theirs is JsonElement e ? e.TryGetProperty(k, out _) : Get(k) != null;
-        public int Int(string k) => theirs is JsonElement e ? I(e, k) : Get(k) is object v ? Convert.ToInt32(v) : 0;
-        public bool Bool(string k) => theirs is JsonElement e ? e.TryGetProperty(k, out var b) && b.ValueKind == JsonValueKind.True : Get(k) is true;
-        public string Text(string k) => theirs is JsonElement e ? e.TryGetProperty(k, out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "" : Get(k) as string ?? "";
+        public string Type => theirs is JsonItem e ? e.GetProperty("eventType").GetString()! : (string)ours!["eventType"];
+        public bool Has(string k) => theirs is JsonItem e ? e.TryGetProperty(k, out _) : Get(k) != null;
+        public int Int(string k) => theirs is JsonItem e ? I(e, k) : Get(k) is object v ? Convert.ToInt32(v) : 0;
+        public bool Bool(string k) => theirs is JsonItem e ? e.TryGetProperty(k, out var b) && b.ValueKind == JsonKind.True : Get(k) is true;
+        public string Text(string k) => theirs is JsonItem e ? e.TryGetProperty(k, out var t) && t.ValueKind == JsonKind.String ? t.GetString()! : "" : Get(k) as string ?? "";
         public (int Before, int After) Change(string k) =>
-            theirs is JsonElement e ? e.TryGetProperty(k, out var c) ? (I(c, "valueBefore"), I(c, "valueAfter")) : (0, 0)
+            theirs is JsonItem e ? e.TryGetProperty(k, out var c) ? (I(c, "valueBefore"), I(c, "valueAfter")) : (0, 0)
             : Get(k) is Json j ? ((int)j["valueBefore"], (int)j["valueAfter"]) : (0, 0);
-        public JsonElement? Json(string k) =>
-            theirs is JsonElement e ? e.TryGetProperty(k, out var o) && o.ValueKind == JsonValueKind.Object ? o : null : Get(k) is Json j ? JsonSerializer.SerializeToElement(j) : null;
+        public JsonItem? Json(string k) =>
+            theirs is JsonItem e ? e.TryGetProperty(k, out var o) && o.ValueKind == JsonKind.Object ? o : (JsonItem?)null : Get(k) is Json j ? JsonItem.Parse(JsonItem.Write(j)) : (JsonItem?)null;
         public string At(string k) =>
-            theirs is JsonElement e ? e.TryGetProperty(k, out var c) ? $"{I(c, "x")},{I(c, "y")}" : "" : Get(k) is Json j ? $"{j["x"]},{j["y"]}" : "";
+            theirs is JsonItem e ? e.TryGetProperty(k, out var c) ? $"{I(c, "x")},{I(c, "y")}" : "" : Get(k) is Json j ? $"{j["x"]},{j["y"]}" : "";
     }
 
     /// <summary>Where a card is played, or what it points at.</summary>
     static string Place(Told e, string k)
     {
-        if (e.Json(k) is not JsonElement l) return "";
+        if (e.Json(k) is not JsonItem l) return "";
         string kind = l.GetProperty("locType").GetString() ?? "";
         return kind == "CELL" ? $"{I(l.GetProperty("cell"), "x")},{I(l.GetProperty("cell"), "y")}" : kind == "ROW" ? "row " + I(l, "rowIndex") : kind == "COLUMN" ? "column " + I(l, "columnIndex") : kind;
     }

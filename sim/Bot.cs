@@ -107,6 +107,7 @@ namespace KrosPlus.Sim
             public int[] Choices;
             public Card Card;
             public int Cost, ApAfter;
+            internal bool Tried;
         }
 
         public readonly Policy Policy;
@@ -125,16 +126,31 @@ namespace KrosPlus.Sim
         static List<int> FocusRows(Game g, int p, int n)
         {
             var en = g.Dofus[1 - p];
-            var open = new HashSet<int>(g.Minions.Where(m => m.Owner == p && m.Mp > 0 && g.FirstEnemyAhead(m).Minion == null).Select(m => m.Row));
-            return Enumerable.Range(0, ROWS).Where(r => !en[r].Destroyed).OrderBy(r => en[r].Life)
-                .ThenBy(r => en[r].Revealed && en[r].Real ? 0 : 1).ThenBy(r => en[r].Revealed && !en[r].Real ? 1 : 0)
-                .ThenBy(r => open.Contains(r) ? 0 : 1).ThenBy(r => r).Take(Math.Max(1, n)).ToList();
+            int open = 0;                                        // a bit for each row
+            foreach (var m in g.Minions) if (m.Owner == p && m.Mp > 0 && g.FirstEnemyAhead(m).Minion == null) open |= 1 << m.Row;
+            int Key(int r) => en[r].Life * 8 + (en[r].Revealed ? en[r].Real ? 0 : 6 : 4) + ((open >> r & 1) != 0 ? 0 : 1);
+            var rows = new List<int>(ROWS);
+            for (int r = 0; r < ROWS; r++)
+            {
+                if (en[r].Destroyed) continue;
+                int at = rows.Count, key = Key(r);
+                while (at > 0 && Key(rows[at - 1]) > key) at--;
+                rows.Insert(at, r);
+            }
+            n = Math.Max(1, n);
+            if (rows.Count > n) rows.RemoveRange(n, rows.Count - n);
+            return rows;
         }
 
         static double HandValue(CardDef d) =>
             d.Hint.Junk ? -0.8 : d.Tags.Contains("curse") ? 0.5 : 1.2 + 0.25 * Math.Min(d.Cost, 8) + d.Hint.HandValue;
 
-        public static (bool Destroyed, bool Revealed)[] Knowledge(Game g, int p) => g.Dofus[1 - p].Select(d => (d.Destroyed, d.Revealed)).ToArray();
+        public static (bool Destroyed, bool Revealed)[] Knowledge(Game g, int p) 
+        {
+            var known = new (bool, bool)[ROWS];
+            for (int r = 0; r < ROWS; r++) known[r] = (g.Dofus[1 - p][r].Destroyed, g.Dofus[1 - p][r].Revealed);
+            return known;
+        }
 
         /// <summary>One point of log-odds in the points of Evaluate, which the hints of the cards are written in.</summary>
         const double POINTS = 18.0;
@@ -235,15 +251,16 @@ namespace KrosPlus.Sim
             double total = 0.0;
             for (int k = 0; k < samples; k++)
             {
-                var sim = g.Clone(SeedFor(g, p, k));
+                var sim = g.Borrow(SeedFor(g, p, k));
                 try
                 {
                     if (reserve) sim.Act(GameAction.Reserve);
-                    if (action != null) sim.Act(action.Value, choices);
+                    if (action != null) { sim.Known(); sim.Act(action.Value, choices); }
                 }
-                catch (IllegalPlayException) { return null; }
+                catch (IllegalPlayException) { sim.Return(); return null; }
                 PlayOut(sim, p);
                 total += Evaluate(sim, p, Policy, known);
+                sim.Return();
             }
             return total / samples;
         }
@@ -283,19 +300,21 @@ namespace KrosPlus.Sim
         /// <summary>The network's opinion of the match once p played this, or nothing, and ended the turn. Sees everything: only for imagined matches.</summary>
         protected static double After(Game g, int p, Scored play)
         {
-            var sim = g.Clone(SeedFor(g, p, 77));
+            var sim = g.Borrow(SeedFor(g, p, 77));
             try
             {
                 if (play != null)
                 {
                     if (play.NeedsReserve) sim.Act(GameAction.Reserve);
+                    sim.Known();
                     sim.Act(play.Action, play.Choices);
                 }
                 if (sim.Phase == "play" && sim.Active == p) sim.Act(GameAction.End);
             }
-            catch (IllegalPlayException) { return double.NegativeInfinity; }
-            if (sim.Phase != "play") return sim.Winner == p ? 100 : sim.Winner == Game.DRAW ? 0 : -100;
-            return Net.BuiltIn.LogOdds(sim, sim.Active) * (sim.Active == p ? 1 : -1);
+            catch (IllegalPlayException) { sim.Return(); return double.NegativeInfinity; }
+            double z = sim.Phase != "play" ? sim.Winner == p ? 100 : sim.Winner == Game.DRAW ? 0 : -100 : Net.BuiltIn.LogOdds(sim, sim.Active) * (sim.Active == p ? 1 : -1);
+            sim.Return();
+            return z;
         }
 
         protected static Pick AsPick(Scored s) => new Pick { UseReserve = s.NeedsReserve, Action = s.Action, Choices = s.Choices };
@@ -324,8 +343,11 @@ namespace KrosPlus.Sim
             {
                 Scored top = null;
                 double best0 = After(g, p, null);
-                foreach (var s in scored.OrderByDescending(s => s.Gain).Take(NetPick))
+                for (int k = 0; k < NetPick && k < scored.Count; k++)
                 {
+                    Scored s = null;                              // the next best by gain
+                    foreach (var x in scored) if (!x.Tried && (s == null || x.Gain > s.Gain)) s = x;
+                    s.Tried = true;
                     double z = After(g, p, s);
                     if (z > best0) { best0 = z; top = s; }
                 }
@@ -391,9 +413,12 @@ namespace KrosPlus.Sim
             var pl = g.Players[p];
             int o = 1 - p;
             var en = g.Dofus[o];
-            if (en.Count(d => d.Destroyed && d.Real) != 1 || g.DofusInvulnerable[o] >= g.TurnId) return null;
-            var curses = Enumerable.Range(0, pl.Hand.Count).Where(i => pl.Hand[i].Def.Tags.Contains("curse")).ToList();
-            if (curses.Count == 0) return null;
+            int lost = 0;
+            foreach (var d in en) if (d.Destroyed && d.Real) lost++;
+            if (lost != 1 || g.DofusInvulnerable[o] >= g.TurnId) return null;
+            List<int> curses = null;
+            for (int i = 0; i < pl.Hand.Count; i++) if (pl.Hand[i].Def.Tags.Contains("curse")) (curses ??= new List<int>()).Add(i);
+            if (curses == null) return null;
             int cost = g.CostOf(p, pl.Hand[curses[0]]), budget = pl.Ap + pl.Reserve;
             int shots = cost == 0 ? curses.Count : Math.Min(curses.Count, budget / cost);
             int hidden = en.Count(d => !d.Destroyed && !d.Revealed);
@@ -416,16 +441,18 @@ namespace KrosPlus.Sim
         /// <summary>The gain of the best single play after s.</summary>
         double? FollowUp(Game g, int p, Scored s)
         {
-            var sim = g.Clone(SeedFor(g, p, 11));
+            var sim = g.Borrow(SeedFor(g, p, 11));
             try
             {
                 if (s.NeedsReserve) sim.Act(GameAction.Reserve);
                 sim.Act(s.Action, s.Choices);
             }
-            catch (IllegalPlayException) { return null; }
-            if (sim.Phase != "play" || sim.Active != p) return 0.0;
+            catch (IllegalPlayException) { sim.Return(); return null; }
+            if (sim.Phase != "play" || sim.Active != p) { sim.Return(); return 0.0; }
             double nothing = ScoreState(sim, p, false, null, null, 1).Value;
-            return Best(Score(sim, p, Candidates(sim, p), nothing))?.Gain ?? 0.0;
+            double gain = Best(Score(sim, p, Candidates(sim, p), nothing))?.Gain ?? 0.0;
+            sim.Return();
+            return gain;
         }
 
         // ---- combos --------------------------------------------------------------------------
@@ -443,8 +470,11 @@ namespace KrosPlus.Sim
 
         (double Gain, List<string> Played) BestCombo(Game g, int p, double nothing)
         {
-            var seen = new HashSet<string>();
             (double Gain, List<string> Played) best = (0, null);
+            bool any = false;
+            foreach (var card in g.Players[p].Hand) any |= card.Def.Hint.Combo != null || card.Def.Hint.Sequences != null;
+            if (!any) return best;
+            var seen = new HashSet<string>();
             foreach (var card in g.Players[p].Hand)
                 foreach (var combo in (card.Def.Hint.Combo ?? new string[0][]).Concat(card.Def.Hint.Sequences ?? new string[0][]))
                 {
@@ -492,28 +522,50 @@ namespace KrosPlus.Sim
             var pl = g.Players[p];
             var plays = new List<(GameAction, bool)>();
             var focus = FocusRows(g, p, Policy.FocusRows);
-            foreach (var group in g.LegalActions(Policy.ReservePolicy == "smart" && pl.Reserve > 0).Where(a => a.Kind == ActionKind.Play).GroupBy(a => a.Hand))
+            var legal = g.LegalActions(Policy.ReservePolicy == "smart" && pl.Reserve > 0);
+            var cells = new List<(Cell Cell, double Prior)>();
+            for (int from = 0, to; from < legal.Count && legal[from].Kind == ActionKind.Play; from = to)    // the plays come first, card by card
             {
-                var card = g.CardOf(p, group.First());
+                for (to = from + 1; to < legal.Count && legal[to].Kind == ActionKind.Play && legal[to].Hand == legal[from].Hand;) to++;
+                var card = g.CardOf(p, legal[from]);
                 var d = card.Def;
                 if (only != null ? card.Name != only : !Allowed(g, p, card)) continue;
                 bool need = g.CostOf(p, card) > pl.Ap;
                 if (!d.IsMinion)
                 {
-                    var acts = group.ToList();
-                    if (only == null && d.Hint.Pointless != null && pl.Hand.Count < Policy.HandCap) acts.RemoveAll(a => d.Hint.Pointless(g, p, a));
-                    plays.AddRange(TopTargets(g, p, d, acts, Policy.MaxTargets + 4).Select(a => (a, need)));
+                    var acts = legal.GetRange(from, to - from);
+                    if (only == null && d.Hint.Pointless is Func<Game, int, GameAction, bool> pointless && pl.Hand.Count < Policy.HandCap)
+                        for (int i = acts.Count - 1; i >= 0; i--) if (pointless(g, p, acts[i])) acts.RemoveAt(i);
+                    foreach (var a in TopTargets(g, p, d, acts, Policy.MaxTargets + 4)) plays.Add((a, need));
                     continue;
                 }
-                var cells = group.GroupBy(a => a.Cell).ToDictionary(x => x.Key, x => x.ToList());
-                var ranked = group.Select(a => a.Cell).Distinct().OrderByDescending(c => CellPrior(g, p, d, c, focus)).ToList();
+                cells.Clear();                                    // the best first
+                for (int i = from; i < to; i++)
+                {
+                    var c = legal[i].Cell;
+                    bool had = false;
+                    foreach (var x in cells) had |= x.Cell.Equals(c);
+                    if (had) continue;
+                    double prior = CellPrior(g, p, d, c, focus);
+                    int at = cells.Count;
+                    while (at > 0 && cells[at - 1].Prior < prior) at--;
+                    cells.Insert(at, (c, prior));
+                }
                 var chosen = new List<Cell>();
-                foreach (var c in ranked)                         // one cell per row first
-                    if (chosen.Count < Policy.MaxCells && !chosen.Any(x => x.Row == c.Row)) chosen.Add(c);
-                foreach (var c in ranked)
+                foreach (var (c, _) in cells)                     // one cell per row first
+                {
+                    bool had = false;
+                    foreach (var x in chosen) had |= x.Row == c.Row;
+                    if (chosen.Count < Policy.MaxCells && !had) chosen.Add(c);
+                }
+                foreach (var (c, _) in cells)
                     if (chosen.Count < Policy.MaxCells && !chosen.Contains(c)) chosen.Add(c);
                 foreach (var c in chosen)
-                    plays.AddRange(TopTargets(g, p, d, cells[c], Policy.MaxTargets).Select(a => (a, need)));
+                {
+                    var acts = new List<GameAction>();
+                    for (int i = from; i < to; i++) if (legal[i].Cell.Equals(c)) acts.Add(legal[i]);
+                    foreach (var a in TopTargets(g, p, d, acts, Policy.MaxTargets)) plays.Add((a, need));
+                }
             }
             return plays;
         }
@@ -533,7 +585,19 @@ namespace KrosPlus.Sim
                 else if (t.Target.Kind == 'd') s += 5 - g.Dofus[t.Target.A][t.Target.B].Life;
                 return s;
             }
-            return acts.OrderByDescending(Prior).Take(limit).ToList();
+            var best = new List<GameAction>(limit + 1);           // the first `limit`, the highest first
+            var priors = new List<double>(limit + 1);
+            foreach (var a in acts)
+            {
+                double prior = Prior(a);
+                int at = best.Count;
+                while (at > 0 && priors[at - 1] < prior) at--;
+                if (at >= limit) continue;
+                best.Insert(at, a);
+                priors.Insert(at, prior);
+                if (best.Count > limit) { best.RemoveAt(limit); priors.RemoveAt(limit); }
+            }
+            return best;
         }
 
         /// <summary>Of the many cells a card may point at, some of every sort: what matters is who will walk over them. First
@@ -568,16 +632,21 @@ namespace KrosPlus.Sim
             int c = cell.Col, r = cell.Row, o = 1 - p, home = Game.DofusCol(p);
             double s = 0.0;
             if (c == Game.SummonCol(p) && g.Prisms[p][r]) s += Game.PRISM_ROWS[r] == "AP" ? 2.0 : Game.PRISM_ROWS[r] == "Deck" ? 2.2 : 1.6;
-            var row = g.RowMinions(r);
-            var mine = row.Where(m => m.Owner == p).ToList();
             Dofus my = g.Dofus[p][r], en = g.Dofus[o][r];
             bool wall = d.Mp == 0;
-            // the enemy minions this cell would stand in front of
-            var ahead = row.Where(m => m.Owner == o && Math.Abs(m.Col - home) > Math.Abs(c - home)).ToList();
-            if (ahead.Count > 0)
+            // the nearest enemy minion this cell would stand in front of
+            Minion front = null;
+            int mine = 0;
+            foreach (var m in g.Minions)
             {
-                var front = ahead.OrderBy(m => Math.Abs(m.Col - home)).First();
-                bool blocked = mine.Any(m => Math.Abs(m.Col - home) < Math.Abs(front.Col - home));
+                if (m.Row != r) continue;
+                if (m.Owner == p) mine++;
+                else if (Math.Abs(m.Col - home) > Math.Abs(c - home) && (front == null || Math.Abs(m.Col - home) < Math.Abs(front.Col - home))) front = m;
+            }
+            if (front != null)
+            {
+                bool blocked = false;
+                foreach (var m in g.Minions) blocked |= m.Row == r && m.Owner == p && Math.Abs(m.Col - home) < Math.Abs(front.Col - home);
                 int fa = g.AttackOf(front), fl = front.Life + front.Armor;
                 if (!blocked && !my.Destroyed) s += Math.Min(fa * (my.Real ? 1.5 : 0.7), 8.0) * (wall ? 1.0 : 0.8);
                 if (d.Life > fa) s += 1.0;
@@ -587,7 +656,7 @@ namespace KrosPlus.Sim
             else if (en.Destroyed) s -= 3.0;
             else if (!wall) s += d.Attack * 0.5 * (focus.Contains(r) ? 1.6 : 1.0) + (5 - en.Life) * 0.3;
             else s -= 1.0;
-            s -= 0.6 * mine.Count;
+            s -= 0.6 * mine;
             int forward = Math.Abs(c - Game.SummonCol(p));
             return s + (wall ? forward == 2 ? 0.8 : forward == 1 ? 0.4 : forward == 3 ? 0.0 : -0.2 : 0.3 * forward);
         }

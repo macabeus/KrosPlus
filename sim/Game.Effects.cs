@@ -54,7 +54,7 @@ namespace KrosPlus.Sim
         /// <summary>What a prism gives to the player of the minion that collects it.</summary>
         public void PrismEffect(Minion m, string kind)
         {
-            Ev($"    <{m.Owner}> {m.Card} takes the {kind} Prism (row {m.Row})");
+            if (Logging) Ev($"    <{m.Owner}> {m.Card} takes the {kind} Prism (row {m.Row})");
             if (Stats != null) Stats[m.Owner].Prisms++;
             if (PrismsOff(m)) return;
             for (int n = InPlay("prisms_twice", m.Owner) ? 2 : 1; n > 0; n--)
@@ -84,7 +84,7 @@ namespace KrosPlus.Sim
                     using (Acting(o)) other = h(this, o, owner, name, how);
                     if (other != null && other != name)
                     {
-                        Ev($"      <{o.Owner}> {o.Card}: the arriving {name} is replaced by {other}");
+                        if (Logging) Ev($"      <{o.Owner}> {o.Card}: the arriving {name} is replaced by {other}");
                         name = other;
                         by = o.Uid;
                         break;
@@ -229,7 +229,7 @@ namespace KrosPlus.Sim
         public virtual Minion Transform(Minion m, string name, int? owner = null, Source source = default)
         {
             if (!m.OnBoard) return null;
-            Ev($"      <{m.Owner}> {m.Card} is transformed into {name}{By(source)}");
+            if (Logging) Ev($"      <{m.Owner}> {m.Card} is transformed into {name}{By(source)}");
             Remove(m);
             var now = Enter(owner ?? m.Owner, name, m.Cell, "transform", m.EnteredTurn);
             if (m == walker) walker = now;
@@ -242,7 +242,7 @@ namespace KrosPlus.Sim
         {
             if (m.OnBoard) return Transform(m, name);
             if (!m.Dead || Grid.Has(m.Cell)) return null;
-            Ev($"      <{m.Owner}> {m.Card} comes back as {name}");
+            if (Logging) Ev($"      <{m.Owner}> {m.Card} comes back as {name}");
             var now = Enter(m.Owner, name, m.Cell, "transform", m.EnteredTurn);
             if (m == walker) walker = now;
             return now;
@@ -261,7 +261,7 @@ namespace KrosPlus.Sim
             leaving = todo.ToHashSet();
             using (Massing()) foreach (var m in todo)
             {
-                Ev($"      <{m.Owner}> {m.Card} is transformed into {name}{By(source)}");
+                if (Logging) Ev($"      <{m.Owner}> {m.Card} is transformed into {name}{By(source)}");
                 Remove(m);
                 var n = Enter(owner ?? m.Owner, name, m.Cell, "transform", m.EnteredTurn, false);
                 if (n != null) now.Add(n);
@@ -277,7 +277,7 @@ namespace KrosPlus.Sim
         {
             if (!m.OnBoard || Irremovable(m, source)) return false;
             Remove(m);
-            Ev($"      x <{m.Owner}> {m.Card} leaves the board{By(source)}");
+            if (Logging) Ev($"      x <{m.Owner}> {m.Card} leaves the board{By(source)}");
             return true;
         }
 
@@ -294,7 +294,7 @@ namespace KrosPlus.Sim
         {
             if (!m.OnBoard) return;
             Remove(m);
-            Ev($"      x <{m.Owner}> {m.Card} leaves the board");
+            if (Logging) Ev($"      x <{m.Owner}> {m.Card} leaves the board");
             if (toDeck) Players[m.Owner].Deck.Insert(0, CardBack(m));
         }
 
@@ -312,7 +312,7 @@ namespace KrosPlus.Sim
         {
             if (!m.OnBoard || Irremovable(m, source)) return null;
             Remove(m);
-            Ev($"      x <{m.Owner}> {m.Card} leaves the board{By(source)}");
+            if (Logging) Ev($"      x <{m.Owner}> {m.Card} leaves the board{By(source)}");
             var c = m.Def.Token ? AddToHand(toPlayer ?? m.Owner, m.Card, m.CostSet) : Give(toPlayer ?? m.Owner, m.Card, m.CostSet);
             if (c == null) return null;
             c.CostDelta += m.CostDelta;
@@ -326,7 +326,7 @@ namespace KrosPlus.Sim
         {
             if (!m.OnBoard || Irremovable(m, source)) return false;
             Remove(m);
-            Ev($"      x <{m.Owner}> {m.Card} leaves the board{By(source)}");
+            if (Logging) Ev($"      x <{m.Owner}> {m.Card} leaves the board{By(source)}");
             var deck = Players[m.Owner].Deck;
             var c = CardBack(m);
             deck.Insert(top ? deck.Count : Rng.Randrange(deck.Count + 1), c);
@@ -454,7 +454,7 @@ namespace KrosPlus.Sim
             if (!m.OnBoard || m.Owner == player) return;
             m.Owner = player;
             m.EnteredTurn = TurnId;
-            Ev($"      {m.Card} changes side: now <{player}>");
+            if (Logging) Ev($"      {m.Card} changes side: now <{player}>");
             Standing();
         }
 
@@ -474,14 +474,15 @@ namespace KrosPlus.Sim
 
         sealed class BatchEnd : IDisposable
         {
-            readonly Game game;
-            public BatchEnd(Game g) { game = g; }
-            public void Dispose() { if (--game.batch == 0) game.Settle(); }
+            internal Game Of;
+            public BatchEnd(Game g) { Of = g; }
+            public void Dispose() { if (--Of.batch == 0) Of.Settle(); }
         }
 
         /// <summary>`using (game.Batch())`: the damage dealt inside is simultaneous. COUNTERATTACK and
         /// deaths resolve when the block ends.</summary>
-        public IDisposable Batch() { batch++; return new BatchEnd(this); }
+        public IDisposable Batch() { batch++; return batchEnd ??= new BatchEnd(this); }
+        BatchEnd batchEnd;
 
         /// <summary>Whose effect a source is: the minion's owner, else the active player.</summary>
         public int SourceOwner(Source source) => source.Minion != null ? source.Minion.Owner : Active;
@@ -491,7 +492,7 @@ namespace KrosPlus.Sim
         {
             if (!m.OnBoard || m.Life <= 0 || amount <= 0) return 0;
             piercing = piercing || source.Minion != null && HasKw(source.Minion, "piercing");
-            if (!dropping && Minions.Any(o => o.Def.ModifyDamage != null))
+            if (!dropping && Shields())
             {
                 foreach (var o in Each())
                     if (o.Alive && Of(o, o.Def.ModifyDamage) is Func<Game, Minion, Minion, int, Source, int> h)
@@ -504,7 +505,7 @@ namespace KrosPlus.Sim
                 {
                     m.DropKeyword("shield");
                     m.Counters["spent_shield"] = 1;
-                    Ev($"      <{m.Owner}> {m.Card} loses its shield");
+                    if (Logging) Ev($"      <{m.Owner}> {m.Card} loses its shield");
                     return 0;
                 }
             }
@@ -518,7 +519,7 @@ namespace KrosPlus.Sim
             if (Logging)
             {
                 string from = label ?? source.Name;
-                Ev($"      <{m.Owner}> {m.Card} takes {amount - absorbed}{(absorbed > 0 ? $" (+{absorbed} on armor)" : "")}{(from != null ? " from " + from : "")} -> {Math.Max(0, m.Life)} life");
+                if (Logging) Ev($"      <{m.Owner}> {m.Card} takes {amount - absorbed}{(absorbed > 0 ? $" (+{absorbed} on armor)" : "")}{(from != null ? " from " + from : "")} -> {Math.Max(0, m.Life)} life");
             }
             if (m.Life <= 0) { m.Killer = source; m.KillNo = ++killNo; }
             else Wake(m);
@@ -526,6 +527,8 @@ namespace KrosPlus.Sim
             if (batch == 0) Settle();
             return amount;
         }
+
+        bool Shields() { foreach (var o in Minions) if (o.Def.ModifyDamage != null) return true; return false; }
 
         /// <summary>A stunned minion that is hurt wakes up at once (every recorded one that survived: Uppercut, fights).</summary>
         void Wake(Minion m)
@@ -579,12 +582,12 @@ namespace KrosPlus.Sim
             if (dof.Counters.On("shield"))
             {
                 dof.Counters.Remove("shield");
-                Ev($"      ** <{owner}> Dofus row {row}: the shield takes the hit");
+                if (Logging) Ev($"      ** <{owner}> Dofus row {row}: the shield takes the hit");
                 return false;
             }
             dof.Life -= amount;
             string from = label ?? source.Name;
-            Ev($"      ** <{owner}> Dofus row {row} takes {amount}{(from != null ? " from " + from : "")} -> {Math.Max(0, dof.Life)} life");
+            if (Logging) Ev($"      ** <{owner}> Dofus row {row} takes {amount}{(from != null ? " from " + from : "")} -> {Math.Max(0, dof.Life)} life");
             if (Stats != null)
             {
                 var dd = Stats[1 - owner].DofusDamage;
@@ -609,9 +612,9 @@ namespace KrosPlus.Sim
             var dof = Dofus[owner][row];
             dof.Life = 0;
             dof.Destroyed = dof.Revealed = true;
-            dof.Attached.Clear();
+            dof.Detach();
             dof.DestroyedBy = source.Name ?? "?";
-            Ev($"      ## <{owner}> Dofus row {row} is DESTROYED ({(dof.Real ? "real" : "fake")})");
+            if (Logging) Ev($"      ## <{owner}> Dofus row {row} is DESTROYED ({(dof.Real ? "real" : "fake")})");
             Stats?[1 - owner].DofusKills.Add((row, dof.Real, dof.DestroyedBy, Round));
             DecideOnDofus();
         }
@@ -627,26 +630,26 @@ namespace KrosPlus.Sim
         public void AttachToDofus(int owner, int row, string name, int? by = null)
         {
             if (Dofus[owner][row].Destroyed) return;
-            Dofus[owner][row].Attached.Add((name, by ?? owner));
-            Ev($"      <{owner}> Dofus row {row} carries {name}");
+            Dofus[owner][row].Attach(name, by ?? owner);
+            if (Logging) Ev($"      <{owner}> Dofus row {row} carries {name}");
         }
 
         /// <summary>Remove the attached card `name` (all of them when null). Returns how many went.</summary>
-        public int DetachFromDofus(int owner, int row, string name = null) => Dofus[owner][row].Attached.RemoveAll(a => name == null || a.Name == name);
+        public int DetachFromDofus(int owner, int row, string name = null) => Dofus[owner][row].Detach(name);
 
         /// <summary>Two Dofus of a player trade places, with all that is on them.</summary>
         public void SwapDofus(int owner, int a, int b)
         {
             var d = Dofus[owner];
             (d[a], d[b]) = (d[b], d[a]);
-            Ev($"      <{owner}> the Dofus of rows {a} and {b} trade places");
+            if (Logging) Ev($"      <{owner}> the Dofus of rows {a} and {b} trade places");
         }
 
         public virtual void RevealDofus(int owner, int row)
         {
             if (Dofus[owner][row].Revealed || Dofus[owner][row].Destroyed) return;
             Dofus[owner][row].Revealed = true;
-            Ev($"      <{owner}> Dofus row {row} is revealed ({(Dofus[owner][row].Real ? "real" : "fake")})");
+            if (Logging) Ev($"      <{owner}> Dofus row {row} is revealed ({(Dofus[owner][row].Real ? "real" : "fake")})");
         }
 
         /// <summary>Player p's Dofus take no damage until p's next turn starts.</summary>
@@ -668,15 +671,19 @@ namespace KrosPlus.Sim
                     if (pendingHits.Count > 0)
                     {
                         var hits = pendingHits;
-                        pendingHits = new List<(Minion, int, Source)>();
+                        (pendingHits, spareHits) = (spareHits ?? new List<(Minion, int, Source)>(), null);
                         var outer = fallen;
-                        fallen = hits.Where(x => x.M.Life <= 0 && x.M.OnBoard).Select(x => x.M).Distinct().ToList();
+                        fallen = none;
+                        foreach (var (m, _, _) in hits)
+                            if (m.Life <= 0 && m.OnBoard && !fallen.Contains(m)) { if (fallen == none) fallen = new List<Minion>(); fallen.Add(m); }
                         using (Mourning(fallen))
                         for (int i = 0; i < hits.Count; i++)
                         {
                             var (m, amount, source) = hits[i];
                             bool there = m.OnBoard;
-                            if (there && m.Life <= 0 && !hits.Skip(i + 1).Any(x => x.M == m))
+                            bool again = false;
+                            for (int k = i + 1; k < hits.Count && !again; k++) again = hits[k].M == m;
+                            if (there && m.Life <= 0 && !again)
                             {
                                 Remove(m);
                                 m.Dead = true;
@@ -690,10 +697,14 @@ namespace KrosPlus.Sim
                                     using (Acting(o)) g(this, o, m, amount, source);
                         }
                         fallen = outer;
+                        hits.Clear();
+                        spareHits = hits;
                         continue;
                     }
                     if (!AnyDown()) break;
-                    var dead = Minions.Where(m => m.Life <= 0).OrderBy(m => m.KillNo).ToList();
+                    var dead = new List<Minion>();       // in the order they were killed
+                    foreach (var m in Minions)
+                        if (m.Life <= 0) { int at = dead.Count; while (at > 0 && dead[at - 1].KillNo > m.KillNo) at--; dead.Insert(at, m); }
                     foreach (var m in dead) { Remove(m); m.Dead = true; }
                     var before = fallen;
                     fallen = dead;
@@ -732,7 +743,15 @@ namespace KrosPlus.Sim
         protected bool Banishing => Banisher != null;
 
         /// <summary>The Necro Drheller that banishes: those that die together with it, and itself, are banished too (recorded).</summary>
-        protected Minion Banisher => Minions.Concat(fallen).FirstOrDefault(m => m.Carries("banishes") && !m.Silenced && (m.Alive || fallen.Contains(m)));
+        protected Minion Banisher
+        {
+            get
+            {
+                foreach (var m in Minions) if (m.Carries("banishes") && !m.Silenced && (m.Alive || fallen.Contains(m))) return m;
+                foreach (var m in fallen) if (m.Carries("banishes") && !m.Silenced) return m;
+                return null;
+            }
+        }
 
         /// <summary>A card goes to the discard pile of p.</summary>
         public void ToPile(int p, string name) { if (Banishing) Passes(p, name); else Players[p].Discard.Add(name); }
@@ -802,7 +821,7 @@ namespace KrosPlus.Sim
         protected virtual void Die(Minion m)
         {
             var killer = m.Killer;
-            Ev($"      x <{m.Owner}> {m.Card} leaves the board{By(killer)}");
+            if (Logging) Ev($"      x <{m.Owner}> {m.Card} leaves the board{By(killer)}");
             GoToRest(m);
             if (HasTag(m, "rat")) RatsReturn(m.Owner);
             DeathsThisTurn.Add((m.Card, m.Owner));
@@ -818,8 +837,11 @@ namespace KrosPlus.Sim
                 if (bones) PlaceObject(m.Cell, "Pile of Bones", m.Owner);
                 if (Of(m, m.Def.OnDeath) is Action<Game, Minion, Source> h) using (Acting(m)) h(this, m, killer);
             }
-            foreach (var o in Minions.Union(fallen.Where(x => x.Def.SeesFallen)).Where(x => x != m).ToList())
+            List<Minion> all = Minions;
+            foreach (var x in fallen) if (x.Def.SeesFallen && !all.Contains(x)) { if (all == Minions) all = new List<Minion>(Minions); all.Add(x); }
+            foreach (var o in new Snapshot(all))
             {
+                if (o == m) continue;
                 if (o.Uid > m.Uid && !m.Def.Rests) Own();
                 if (o == killer.Minion && o.Alive && Of(o, o.Def.OnKill) is Action<Game, Minion, Minion> k)
                     using (Answering(m, Happened.Hit)) using (Acting(o)) k(this, o, m);
@@ -828,9 +850,11 @@ namespace KrosPlus.Sim
             if (!m.Def.Rests) Own();
             if (bequest != null) { Told(); bequest(m); }
             Own();
-            for (int q = 0; q < 2; q++) foreach (var card in Players[q].Hand.ToList()) card.Def.OnHandDeath?.Invoke(this, q, card, m);
+            for (int q = 0; q < 2; q++) if (Mourners(q)) foreach (var card in Players[q].Hand.ToList()) card.Def.OnHandDeath?.Invoke(this, q, card, m);
             if (HasTag(m, "horde")) Cheaper(m.Owner, d => d.Tags.Contains("horde"));
         }
+
+        bool Mourners(int p) { foreach (var c in Players[p].Hand) if (c.Def.OnHandDeath != null) return true; return false; }
 
         /// <summary>The cards of p cost 1 AP less wherever they are, in the deck, the hand or on the board, until
         /// they are discarded.</summary>
@@ -937,7 +961,7 @@ namespace KrosPlus.Sim
         {
             if (!m.OnBoard) return;
             m.Counters["stun"] = Math.Max(m.Counters.Int("stun"), walks);
-            Ev($"      <{m.Owner}> {m.Card} is stunned");
+            if (Logging) Ev($"      <{m.Owner}> {m.Card} is stunned");
         }
 
         /// <summary>m loses its keywords, effects and auras, its range, the buffs it had and its armor. The damage
@@ -956,7 +980,7 @@ namespace KrosPlus.Sim
             m.Temps = null;
             m.Resistance = m.Armor = 0;
             m.Counters.Remove("vulnerability");
-            Ev($"      <{m.Owner}> {m.Card} is silenced");
+            if (Logging) Ev($"      <{m.Owner}> {m.Card} is silenced");
             if (m.Counters.On("seduced")) { Told(); Seduce(m, 1 - m.Owner); }
         }
 
@@ -983,7 +1007,7 @@ namespace KrosPlus.Sim
             var pl = Players[p];
             if (pl.Hand.Count >= HAND_LIMIT)
             {
-                Ev($"      !! <{p}> hand is full: {name} is lost");
+                if (Logging) Ev($"      !! <{p}> hand is full: {name} is lost");
                 if (Stats != null) Stats[p].Overflow++;
                 CardLost(p);
                 return null;
@@ -991,7 +1015,7 @@ namespace KrosPlus.Sim
             var c = NewCard(name, costSet);
             c.Shown = true;
             pl.Hand.Add(c);
-            Ev($"    <{p}> gets {name} in hand");
+            if (Logging) Ev($"    <{p}> gets {name} in hand");
             c.Def.OnAddToHand?.Invoke(this, p, c);
             return c;
         }
@@ -1001,7 +1025,7 @@ namespace KrosPlus.Sim
         {
             var hand = Players[p].Hand;
             foreach (var c in Enumerable.Reverse(hand).Where(c => c.Name == name).Take(count).ToList()) hand.Remove(c);
-            Ev($"    <{p}> {count} {name}s merge");
+            if (Logging) Ev($"    <{p}> {count} {name}s merge");
             AddToHand(p, into);
         }
 
@@ -1016,7 +1040,7 @@ namespace KrosPlus.Sim
             {
                 ToPile(p, c.Name);
                 if (Stats != null) Stats[p].Overflow++;
-                Ev($"      !! <{p}> hand is full: a card is lost");
+                if (Logging) Ev($"      !! <{p}> hand is full: a card is lost");
                 EvTo(p, $"    <{p}> mills {c.Name} (deck to discard)");
                 CardLost(p);
                 return null;
@@ -1040,7 +1064,7 @@ namespace KrosPlus.Sim
         protected virtual void NoCardLeft(int p)
         {
             if (Winner != null) return;
-            Ev($"      !! <{p}> has no card left to draw");
+            if (Logging) Ev($"      !! <{p}> has no card left to draw");
             Together(() => { for (int r = 0; r < ROWS; r++) if (!Dofus[p][r].Destroyed) DamageDofus(p, r, 1); });
         }
 
@@ -1080,7 +1104,7 @@ namespace KrosPlus.Sim
             card ??= Rng.Choice(pl.Hand);
             if (!pl.Hand.Remove(card)) return null;
             ToPile(p, card.Name);
-            Ev($"    <{p}> discards {card.Name}");
+            if (Logging) Ev($"    <{p}> discards {card.Name}");
             return card;
         }
 
@@ -1114,7 +1138,7 @@ namespace KrosPlus.Sim
             {
                 ToPile(p, c.Name);
                 if (Stats != null) Stats[p].Overflow++;
-                Ev($"      !! <{p}> hand is full: a card is lost");
+                if (Logging) Ev($"      !! <{p}> hand is full: a card is lost");
                 CardLost(p);
                 return null;
             }
@@ -1134,7 +1158,7 @@ namespace KrosPlus.Sim
             {
                 pl.Deck.Remove(c);
                 ToPile(1 - p, c.Name);
-                Ev($"      <{1 - p}> {c.Name}: from the deck to the discard pile");
+                if (Logging) Ev($"      <{1 - p}> {c.Name}: from the deck to the discard pile");
             }
         }
 
@@ -1163,7 +1187,7 @@ namespace KrosPlus.Sim
             int got = Math.Min(n, SEED_LIMIT - pl.Seeds);
             pl.Seeds += got;
             if (!Logging || n <= 0) return;
-            Ev($"      <{p}> seed reserve +{got} -> {pl.Seeds}{(got < n ? $" ({n - got} lost, it is full)" : "")}");
+            if (Logging) Ev($"      <{p}> seed reserve +{got} -> {pl.Seeds}{(got < n ? $" ({n - got} lost, it is full)" : "")}");
         }
 
         public void GainReserve(int p, int n = 1) => Players[p].Reserve = Math.Max(0, Players[p].Reserve + n);
@@ -1182,7 +1206,7 @@ namespace KrosPlus.Sim
             bool good = Rng.Random() < 0.5;
             if (CoinForced[player] == TurnId) good = true;
             if (LoadedDice?.Count > 0) good = LoadedDice.Dequeue() == 1;
-            Ev($"      coin{(source.IsNone ? "" : $" ({source.Name})")}: {(good ? "good" : "bad")}");
+            if (Logging) Ev($"      coin{(source.IsNone ? "" : $" ({source.Name})")}: {(good ? "good" : "bad")}");
             Thrown(good ? 1 : 2, 2, source);
             DiceThrown(player);
             return good;
@@ -1196,11 +1220,11 @@ namespace KrosPlus.Sim
             var (floor, turn) = DieFloor[player ?? Active];
             if (sides == 6 && turn == TurnId && n < floor)
             {
-                Ev($"      dice: {n} raised to {floor}");
+                if (Logging) Ev($"      dice: {n} raised to {floor}");
                 n = floor;
             }
             if (LoadedDice?.Count > 0) n = LoadedDice.Dequeue();
-            Ev($"      dice: {n}{(source.IsNone ? "" : $" ({source.Name})")}");
+            if (Logging) Ev($"      dice: {n}{(source.IsNone ? "" : $" ({source.Name})")}");
             Thrown(n, sides, source);
             then?.Invoke(n);
             DiceThrown(player ?? SourceOwner(source));
@@ -1225,9 +1249,9 @@ namespace KrosPlus.Sim
         {
             if (options.Count == 0) return -1;
             if (options.Count == 1) return 0;
-            int? pick = choiceQueue.Count > 0 ? choiceQueue.Dequeue() : Choosers[player]?.Invoke(this, player, options, prompt);
+            int? pick = choiceQueue?.Count > 0 ? choiceQueue.Dequeue() : Choosers?[player]?.Invoke(this, player, options, prompt);
             int i = pick is int n && n >= 0 && n < options.Count ? n : otherwise;
-            Ev($"      choice ({prompt}): {options[i]}");
+            if (Logging) Ev($"      choice ({prompt}): {options[i]}");
             return i;
         }
 
@@ -1329,7 +1353,7 @@ namespace KrosPlus.Sim
             else Objects.Remove(from);
             if (to.Col == SummonCol(1 - owner)) Prisms[1 - owner][to.Row] = true;
             else Objects.Put(to, new GroundObject(PRISM_ROWS[to.Row] + " Prism", owner));
-            Ev($"      the {PRISM_ROWS[to.Row]} Prism of row {to.Row} is attracted to {to}");
+            if (Logging) Ev($"      the {PRISM_ROWS[to.Row]} Prism of row {to.Row} is attracted to {to}");
         }
 
         /// <summary>Put prisms back where no minion stands and nothing else lies: of one player or both, on some rows or all.</summary>

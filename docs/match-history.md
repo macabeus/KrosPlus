@@ -78,7 +78,7 @@ GROUP BY mc.data_id ORDER BY matches DESC;
 | `id` | Match id (the start time, in Unix milliseconds) |
 | `started_at`, `ended_at` | UTC, ISO 8601 |
 | `duration_s` | Seconds from the start to the end of the match |
-| `game_type` | `RandomRanked`, `RandomUnranked`, `VersusIa` (Training), `Friendly`, `Draft`, `DungeonRoom`, the hidden-AI variants... |
+| `game_type` | `RandomRanked`, `RandomUnranked`, `VersusIa` (Training), `Offline` (against KrosPlus' own bot), `Friendly`, `Draft`, `DungeonRoom`, the hidden-AI variants... |
 | `my_index` | Your player index in the messages and events |
 | `my_god`, `opponent_god` | `Ecaflip`, `Iop`, `Sram`... |
 | `opponent_name` | `nickname#tag` |
@@ -120,6 +120,13 @@ cards moving, cards played, damage, minions moving, action points, turn starts..
 
 You only see what your client saw: the cards the opponent draws are hidden (`card_id` NULL for an
 opponent draw) until they are played or revealed.
+
+### `reviews`: how good your plays were
+
+One row per match reviewed in a replay (or with `krosplus sim review --save`): `match_id`, `engine` (the version of the
+review; another version is done again), `made_at` and `data`, JSON with a list of `moments`, one per decision of yours:
+`turn`, `mark` (`?`, `??`, `!`, `!!`, `=` too close to call, or none), `best` and `yours` (chances to win, 0 to 1), `why`, the
+`options` and the luck. `krosplus sim review <match id> --json` prints it with the plays in words. Deleting a match deletes its review.
 
 ### `drafts` and `draft_cards`: the cards offered and taken
 
@@ -196,7 +203,7 @@ for the Sacrier).
 
 ### `meta`
 
-`schema_version` (now 4) and a short description of the file. A newer KrosPlus upgrades an older
+`schema_version` (now 5) and a short description of the file. A newer KrosPlus upgrades an older
 file in place when the game starts, keeping every match. A KrosPlus older than the file leaves it
 untouched and saves nothing (the log says to update KrosPlus); the analysis scripts warn about a
 layout newer than they know.

@@ -16,7 +16,7 @@ public static class Features
         new Feature("opponentInfo", "Opponent info",
             "On the versus screen and when you point at their name: the opponent's win rate, games played, and your earlier matches against them. \"AI\" beside the name when it is the computer."),
         new Feature("history", "Match history",
-            "Saves every match on this computer, with a button in the main menu to see and replay them. See: krosplus history"),
+            "Saves every match on this computer, with a button in the main menu to see, replay and review them. See: krosplus history"),
     };
 
     public static Feature? Find(string key) =>

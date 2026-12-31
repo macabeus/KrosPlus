@@ -56,7 +56,7 @@ _db = None
 
 
 # The layout of the tables these scripts read (HistorySchema.Version in the mod).
-SCHEMA = 4   # 2: matches gained my_wins, my_losses, opponent_wins, opponent_losses; 3: events.instance and the view match_cards; 4: drafts, draft_cards, matches.draft_id
+SCHEMA = 5   # 2: matches gained my_wins, my_losses, opponent_wins, opponent_losses; 3: events.instance and the view match_cards; 4: drafts, draft_cards, matches.draft_id; 5: reviews
 
 
 def connect():

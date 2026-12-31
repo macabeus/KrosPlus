@@ -126,11 +126,24 @@ them off, to watch without knowing. It reads only the saved match, through the
 replay's start, and only a match that has a result; outside a replay it holds nothing. Keep it so:
 the same during a match would be cheating.
 
+**The end of a match** (`MatchEnd.cs`): when the game shows its result screen, the match's numbers appear beside it,
+counted from the messages just saved (`sim/Review/MatchStats.cs`). **REPLAY** presses the screen's own
+*Continue*, so rewards and quests show as always, and starts the replay from the main menu.
+
+**The match review** (`ReviewRunner.cs`, `ReviewUI.cs`; the judging is in `sim/Review`, see
+[The simulator](simulator.md#the-match-review)): starts with the replay, runs on up to four low-priority threads while it
+goes on, and is saved in the history. In the game's Mono every new object takes a lock that all threads share and
+`Vector<T>` is not accelerated (`Vector4` is), so the simulator uses its look-ahead copies again (`Game.Borrow`) and `Net` has a
+path for each; measure changes to them there and not on .NET. It reads only finished matches from the file, and stops when a match
+starts. To go to a moment the replay plays the messages before it at full speed, muted, behind a cover; the
+game cannot take back what it has shown, so to go back the replay is closed and started again from the
+menu. The numbers on the board are placed with the game's own cell positions, which also turn the board for the second player.
+
 ## The UI
 
 The replay button is a copy of the game's settings button in the top bar (frame, hover and press
 pictures, click sound), with KrosPlus' icon, drawn at startup, in place of the gear. The history
-table and the replay bar reuse the parts of the game's confirmation popup (`PopupInfoUI`, loaded
+table and the replay player reuse the parts of the game's confirmation popup (`PopupInfoUI`, loaded
 from the game's resources as the game does): its framed window, its blue and pink buttons, and its
 fonts (Bernard MT Condensed for titles, Roboto Condensed for text). Copies keep the game's look,
 animations and sounds; the game's other scripts are removed from them and their saved click

@@ -813,6 +813,9 @@ namespace KrosPlus
             // the same labels, so they are worked out when either is on.
             bool tags = Settings.OpponentHand, panel = Settings.OpponentPanel;
             if (!tags && !panel) return;
+            // A replay that shows the cards needs no list of them: it comes when the mouse is on the number of cards.
+            bool away = Replayer.Active && ReplayHidden.Shown && tags;
+            if (away && !theirCount.Contains(Event.current.mousePosition)) panel = false;
             int known = 0, curses = 0;
             var labels = new List<string>();
             string hoverLabel = null;
@@ -851,7 +854,7 @@ namespace KrosPlus
                     // Revealed card: a small eye where the label would be, on the part of the card that
                     // the next card does not cover.
                     GUI.DrawTexture(new Rect(x - 9f, y - 2f, 18f, 18f), Faces.EyeTexture);
-                    if (Faces.ScreenRect(view, out var fr) && fr.Contains(Input.mousePosition)) hoverLabel = null;
+                    if (Faces.ScreenRect(view, out var fr) && fr.Contains(Input.mousePosition)) hoverLabel = away ? label : null;
                     continue;
                 }
                 var tagStyle = t != null && t.Curse ? tagCurse : hidden || (t != null && t.Known) ? tagKnown : tagPlain;
@@ -952,6 +955,7 @@ namespace KrosPlus
         }
 
         const float StackW = 42f, StackH = 56f;
+        Rect theirCount;                     // where the number of the opponent's cards is
 
         void DrawHandSize(int n, HandView hv, Transform dummy, bool left)
         {
@@ -991,6 +995,7 @@ namespace KrosPlus
             float x = left ? edge / scale - StackW - 16f : edge / scale + 16f;
             float y = cy / scale - StackH / 2f;
             x = Mathf.Clamp(x, 6f, W - StackW - 12f); y = Mathf.Clamp(y, 8f, H - StackH - 6f);
+            if (!left) theirCount = new Rect(x, y - 4f, StackW + 8f, StackH + 6f);
 
             // A raised card goes over the counter. KrosPlus draws above the whole game, so the
             // counter is left out while one covers it.

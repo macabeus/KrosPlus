@@ -20,6 +20,11 @@ namespace KrosPlus.Sim
 
         /// <summary>Another, much lighter generator, for the thousands of copies a look-ahead makes.</summary>
         public static Rng Light(ulong seed) => new Rng { light = seed };
+        /// <summary>The same in an old light one, when there is one.</summary>
+        internal static Rng Light(ulong seed, Rng old) { if (old == null || old.mt != null) return Light(seed); old.light = seed; return old; }
+
+        /// <summary>One that will draw the same from here on. Light ones only.</summary>
+        internal Rng Twin(Rng old = null) => mt == null ? Light(light, old) : throw new InvalidOperationException("only a light generator has a twin");
 
         public Rng(ulong seed)
         {
@@ -44,7 +49,7 @@ namespace KrosPlus.Sim
         }
 
         /// <summary>A generator of its own, seeded by one draw of this one.</summary>
-        public Rng Split() => mt == null ? Light(Fraction()) : new Rng(Fraction() << 8);
+        public Rng Split(Rng old = null) => mt == null ? Light(Fraction(), old) : new Rng(Fraction() << 8);
 
         uint Next()
         {

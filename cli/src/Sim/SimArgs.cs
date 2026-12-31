@@ -3,7 +3,7 @@ namespace KrosPlus.Cli.Simulator;
 // The words and options of one `krosplus sim` command.
 public sealed class SimArgs
 {
-    static readonly HashSet<string> Flags = new() { "--json", "--decisions", "--all", "--end", "--no-check", "--force", "--verbose", "--missing", "--known-decks" };
+    static readonly HashSet<string> Flags = new() { "--json", "--decisions", "--all", "--end", "--no-check", "--force", "--verbose", "--missing", "--known-decks", "--save" };
     static readonly HashSet<string> Valued = new()
     {
         "--vs", "--games", "--seed", "--policy", "--vs-policy", "--swap", "--first", "--jobs", "--time-limit", "--logs", "--log-games",

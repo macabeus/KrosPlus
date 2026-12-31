@@ -468,7 +468,7 @@ namespace KrosPlus
                 Human = dice.Next(2), Seed = (ulong)dice.Next()
             };
             Offline.Opponent = random ? null : sim;         // a random one is not named
-            if (Offline.Start(options)) yield break;
+            if (Offline.Start(options, DeckCards.From(mine))) yield break;
 
             versus.Close();
             if (currency != null) currency.Hide = false;

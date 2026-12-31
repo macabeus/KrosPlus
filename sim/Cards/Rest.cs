@@ -71,8 +71,11 @@ namespace KrosPlus.Sim.Cards
             if (c.Minion.Alive) then?.Invoke(g, c);
         };
 
-        static Func<Game, Minion, Minion, Bonus> Leader(string tag, int attack = 0, int mp = 0) =>
-            (g, me, o) => o != me && o.Owner == me.Owner && g.HasTag(o, tag) ? new Bonus { Attack = attack, Mp = mp } : null;
+        static Func<Game, Minion, Minion, Bonus> Leader(string tag, int attack = 0, int mp = 0)
+        {
+            var gives = new Bonus { Attack = attack, Mp = mp };
+            return (g, me, o) => o != me && o.Owner == me.Owner && g.HasTag(o, tag) ? gives : null;
+        }
 
         /// <summary>BODYGUARD: the damage of the ally the player points at goes to this minion.</summary>
         static void Bodyguard(CardDef d)

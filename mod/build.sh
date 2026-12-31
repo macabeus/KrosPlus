@@ -13,7 +13,7 @@ V=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' ../cli/KrosPlus.Cli.csproj)
 [ -n "$V" ] || { echo "no <Version> in cli/KrosPlus.Cli.csproj"; exit 1; }
 printf '[assembly: System.Reflection.AssemblyVersion("%s")]\n' "$V" > build/Version.cs
 refs=""
-for a in mscorlib netstandard System System.Core UnityEngine UnityEngine.CoreModule UnityEngine.IMGUIModule \
+for a in mscorlib netstandard System System.Core System.Numerics UnityEngine UnityEngine.CoreModule UnityEngine.IMGUIModule \
          UnityEngine.InputLegacyModule UnityEngine.UIModule UnityEngine.AnimationModule UnityEngine.UI UnityEngine.TextRenderingModule \
          UnityEngine.PhysicsModule UnityEngine.UnityWebRequestModule Newtonsoft.Json Main Ankama.OMG.Data Ankama.Utilities \
          Ankama.SpinConnection Ankama.OMG.Protocol Google.Protobuf; do

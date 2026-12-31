@@ -35,7 +35,7 @@ namespace KrosPlus
     public sealed class SavedMessage
     {
         public long T;           // ms since the match started
-        public int Turn;
+        public int Turn, Seq;    // Seq: its number in the saved match
         public IMessage Message;
         public bool Sent;        // sent by the game (the mulligan choice): shown, never delivered
     }
@@ -47,6 +47,10 @@ namespace KrosPlus
         public static float Speed { get; private set; } = 1f;
         public static bool Paused { get; private set; }
         public static int Turn => conn != null ? conn.Turn : 0;
+        /// The number of the last message given to the game.
+        public static int Seq => conn != null ? conn.Seq : 0;
+        /// On its way to a moment of the match (JumpTo).
+        public static bool Jumping => stopAt > 0;
         public static int LastTurn { get; private set; }
         public static string Error { get; private set; }
         public static DeckCards Deck { get; private set; }   // the replayed match's deck, for the overlay
@@ -55,6 +59,12 @@ namespace KrosPlus
         static ReplayConnection conn;
         static ChatOccupation occupation;
         static float startedAt;
+
+        static int stopAt;               // the message the replay stops in front of, 0: none
+        static long again;               // the match to open again from the menu, to go back in it
+        static int againAt;
+        static float againSince;
+        const float JumpSpeed = 30f;
 
         public static readonly float[] Speeds = { 1f, 2f, 4f };
 
@@ -109,7 +119,7 @@ namespace KrosPlus
             using (var db = HistoryDb.Open(readOnly: true))
             {
                 if (db == null) return list;
-                foreach (var row in db.Query("SELECT t_ms, turn, type, data, dir FROM messages WHERE match_id = ? ORDER BY seq", matchId))
+                foreach (var row in db.Query("SELECT t_ms, turn, type, data, dir, seq FROM messages WHERE match_id = ? ORDER BY seq", matchId))
                 {
                     var type = (string)row[2];
                     bool sent = (string)row[4] == "client";
@@ -119,7 +129,7 @@ namespace KrosPlus
                     IMessage m;
                     try { m = parser.ParseFrom((byte[])row[3]); } catch { continue; }
                     if (m is GameFinishedEvent gf) gf.ResultHandlers.Clear();   // a spectator gets no rewards screen
-                    list.Add(new SavedMessage { T = (long)row[0], Turn = row[1] == null ? 0 : (int)(long)row[1], Message = m, Sent = sent });
+                    list.Add(new SavedMessage { T = (long)row[0], Turn = row[1] == null ? 0 : (int)(long)row[1], Message = m, Sent = sent, Seq = (int)(long)row[5] });
                 }
             }
             return list;
@@ -171,8 +181,36 @@ namespace KrosPlus
         public static void TogglePause()
         {
             if (!Active) return;
+            stopAt = 0;
             Paused = !Paused;
             Time.timeScale = Paused ? 0f : Speed;
+        }
+
+        /// Takes the replay to just before a message and pauses there. Forward it plays what lies between at full speed; the
+        /// game cannot undo what it has shown, so to go back the replay starts again.
+        public static void JumpTo(int seq, Action leave)
+        {
+            if (!Active || seq <= 0) return;
+            if (conn.Seq < seq)
+            {
+                stopAt = seq;
+                Paused = false;
+                return;
+            }
+            (again, againAt, againSince) = (MatchId, seq, Time.unscaledTime);
+            leave();
+        }
+        /// The replay is closed and will open again: something should cover the menu.
+        public static bool Reopening => again != 0;
+
+        // The next message is the one to stop in front of, and the game has shown all before it.
+        internal static bool StopHere(int seq)
+        {
+            if (stopAt == 0 || seq < stopAt) return false;
+            stopAt = 0;
+            Paused = true;
+            Time.timeScale = 0f;
+            return true;
         }
 
         public static ChatOccupation Occupation => occupation ?? ChatOccupation.Idle;
@@ -196,6 +234,7 @@ namespace KrosPlus
             if (real != null && !ReferenceEquals(OmgMain.Connection, real)) OmgMain.Connection = real;
             Time.timeScale = 1f;
             Paused = false;
+            stopAt = 0;
             ReplayHidden.Clear();
             if (conn != null)
             {
@@ -210,7 +249,16 @@ namespace KrosPlus
         // Called every frame by the overlay: leaves the replay if the game went somewhere else.
         public static void Update()
         {
-            if (!Active) return;
+            if (!Active)
+            {
+                if (again == 0) return;
+                if (Time.unscaledTime - againSince > 30f) { again = 0; return; }
+                if (!(MainStateMachine.Instance.CurrentState is MainMenuState) || Time.unscaledTime - againSince < 1f) return;
+                long id = again;
+                again = 0;
+                if (Start(id)) stopAt = againAt;
+                return;
+            }
             bool lost = real == null || real.status != Status.Connected;
             bool elsewhere = Time.unscaledTime - startedAt > 3f && !(MainStateMachine.Instance.CurrentState is ReplayFightState);
             if (lost || elsewhere)
@@ -218,7 +266,11 @@ namespace KrosPlus
                 Debug.Log("[KrosPlus] replay stopped: " + (lost ? "the game connection closed" : "left the match"));
                 Finish();
             }
-            else if (!Paused && Math.Abs(Time.timeScale - Speed) > 0.01f) Time.timeScale = Speed;
+            else if (!Paused)
+            {
+                float speed = Jumping ? JumpSpeed : Speed;
+                if (Math.Abs(Time.timeScale - speed) > 0.01f) Time.timeScale = speed;
+            }
         }
     }
 
@@ -261,6 +313,7 @@ namespace KrosPlus
         float waitingSince, readyAt = -1f;
         FightInfo fightBefore;
         public int Turn { get; private set; }
+        public int Seq { get; private set; }
         public bool Done => messages != null && next >= messages.Count && waiting == null;
 
         void Awake() { }
@@ -308,15 +361,18 @@ namespace KrosPlus
             if (next == 1 && ReferenceEquals(OmgMain.FightInfo, fightBefore)) return;
             if (Busy()) { readyAt = -1f; return; }
             var m = messages[next];
+            if (Replayer.StopHere(m.Seq)) return;
             if (readyAt < 0f)
             {
                 float gap = next == 0 ? 0f : Mathf.Clamp((m.T - messages[next - 1].T) / 1000f, 0f, MaxPause);
                 if (next > 0 && messages[next - 1].Sent) gap = Mathf.Max(gap, ChoiceShown);
+                if (Replayer.Jumping) gap = 0f;
                 readyAt = Time.time + gap;      // scaled time: the speed setting shortens it too
             }
             if (Time.time < readyAt) return;
             next++;
             Turn = Math.Max(Turn, m.Turn);
+            Seq = m.Seq;
             if (!Handle(m)) { waiting = m; waitingSince = Time.unscaledTime; }
             readyAt = -1f;
         }

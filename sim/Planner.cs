@@ -14,7 +14,7 @@ namespace KrosPlus.Sim
     /// time with another guess of what is hidden, and takes the one that ends best on average.
     /// Policy.Think is how many such playouts it may spend per decision; 0 leaves the plain Bot.
     /// </summary>
-    public sealed class Planner : Bot
+    public sealed partial class Planner : Bot
     {
         sealed class Line
         {
@@ -24,6 +24,7 @@ namespace KrosPlus.Sim
             public string Key;
             public double Sum;
             public int N;
+            public List<Did> Played;                     // the plays of a recording instead of Picks (Planner.Review.cs)
             public double Mean => N == 0 ? double.NegativeInfinity : Sum / N;
         }
 
@@ -136,7 +137,7 @@ namespace KrosPlus.Sim
                 if (sim.Phase != "play" || sim.Active != p) return;
                 var card = a.IsSeed ? null : sim.Players[p].Hand[a.Hand];
                 plays.Add((line.Picks[i], card?.Uid ?? -1, card != null && card.Def.Tags.Contains("curse"), sim.DescribeTarget(a.Target)));
-                if ((sim = After(sim, p, line.Picks[i], SeedFor(g, p, 500 + i))) == null) return;
+                if ((sim = After(sim, p, line.Picks[i], SeedFor(g, p, 500 + i), i == 0)) == null) return;
             }
             for (int i = 1; i < plays.Count; i++)
                 for (int to = 0; plays[i].Curse && to < i; to++)
@@ -166,21 +167,23 @@ namespace KrosPlus.Sim
                 var a = pick.Action;
                 bool reserve = pick.UseReserve && (card < 0 || sim.CostOf(p, sim.Players[p].Hand[at]) > sim.Players[p].Ap);       // earlier it may not need it
                 picks.Add(new Pick { UseReserve = reserve, Choices = pick.Choices, Action = card < 0 ? a : GameAction.Play(at, a.Cell, a.Target, a.Reveal) });
-                if ((sim = After(sim, p, picks[picks.Count - 1], SeedFor(g, p, 500 + picks.Count - 1))) == null) return null;
+                if ((sim = After(sim, p, picks[picks.Count - 1], SeedFor(g, p, 500 + picks.Count - 1), picks.Count == 1)) == null) return null;
             }
             return picks;
         }
 
-        static Game After(Game g, int p, Pick pick, ulong seed)
+        /// <summary>The match after this play. first: g is somebody else's; or else it is what the play before left, and is given back.</summary>
+        static Game After(Game g, int p, Pick pick, ulong seed, bool first)
         {
-            var next = g.Clone(seed);
+            var next = g.Borrow(seed);
             try
             {
                 if (pick.UseReserve) next.Act(GameAction.Reserve);
                 next.Act(pick.Action, pick.Choices);
                 return next;
             }
-            catch (IllegalPlayException) { return null; }
+            catch (IllegalPlayException) { next.Return(); return null; }
+            finally { if (!first) g.Return(); }
         }
 
         /// <summary>The plays after the first one, each with how the match must look by then.</summary>
@@ -190,7 +193,7 @@ namespace KrosPlus.Sim
             var sim = g;
             for (int i = 0; i < line.Picks.Count; i++)
             {
-                sim = After(sim, p, line.Picks[i], SeedFor(g, p, 500 + i));        // as in Search: with the same draws and dice
+                sim = After(sim, p, line.Picks[i], SeedFor(g, p, 500 + i), i == 0);        // as in Search: with the same draws and dice
                 // After the last play it looks again, now that it knows what it drew: there may be AP left for more.
                 if (sim == null || sim.Phase != "play" || sim.Active != p || i + 1 == line.Picks.Count) return;
                 rest.Enqueue((Print(sim), line.Picks[i + 1]));
@@ -259,13 +262,13 @@ namespace KrosPlus.Sim
                     var set = string.Join("; ", key.Split(new[] { "; " }, StringSplitOptions.None).OrderBy(x => x, StringComparer.Ordinal));
                     seen.TryGetValue(set, out var twin);
                     if (twin != null && value <= twin.Value + 1e-9) continue;
-                    var state = from.State.Clone(SeedFor(g, p, 500 + depth));
+                    var state = from.State.Borrow(SeedFor(g, p, 500 + depth));
                     try
                     {
                         if (play.NeedsReserve) state.Act(GameAction.Reserve);
                         state.Act(play.Action, play.Choices);
                     }
-                    catch (IllegalPlayException) { continue; }
+                    catch (IllegalPlayException) { state.Return(); continue; }
                     var line = new Line { State = state, Key = key, Value = value, Extra = value - Raw(state, p) };
                     line.Picks.AddRange(from.Picks);
                     line.Picks.Add(AsPick(play));
@@ -280,7 +283,7 @@ namespace KrosPlus.Sim
             var ranked = all.OrderByDescending(l => l.Value).ToList();
             var chosen = ranked.GroupBy(l => l.Picks.Count == 0 ? "" : l.Key.Split(';')[0]).SelectMany(x => x.Take(Policy.Wide > 0 ? 100 : 3)).OrderByDescending(l => l.Value).Take(Math.Max(Policy.Wide, Policy.Lines)).ToList();
             if (!chosen.Contains(root)) chosen.Add(root);
-            foreach (var l in all) l.State = null;
+            foreach (var l in all) { l.State.Return(); l.State = null; }
             return chosen;
         }
 
@@ -290,14 +293,20 @@ namespace KrosPlus.Sim
 
         static readonly Policy quick = new Policy { Depth2 = 0, MaxCells = 3, MaxTargets = 4, Samples = 1 };
 
+        /// <summary>Imagined matches, each made when it is first needed; what is compared in one plays on twins of it.</summary>
+        static Lazy<Game>[] Worlds(int n, Func<int, Game> make) => Enumerable.Range(0, n).Select(k => new Lazy<Game>(() => make(k))).ToArray();
+
         void PlayForward(Game real, int p, List<Line> lines, int start, int each, Stopwatch clock)
         {
             var jobs = (from k in Enumerable.Range(start, each) from l in lines select (Line: l, K: k)).ToList();
             var results = new double?[jobs.Count];
+            var worlds = Worlds(each, k => Imagine(real, p, SeedFor(real, p, 1000 + start + k)));
             void Work(int i)
             {
                 if (limit > 0 && clock.ElapsedMilliseconds > limit && jobs[i].K > start) return;
-                results[i] = Playout(Imagine(real, p, SeedFor(real, p, 1000 + jobs[i].K)), p, jobs[i].Line);
+                var g = worlds[jobs[i].K - start].Value.Twin();
+                results[i] = Playout(g, p, jobs[i].Line);
+                g.Return();
             }
             if (Threads <= 1) for (int i = 0; i < jobs.Count; i++) Work(i);
             else
@@ -312,10 +321,11 @@ namespace KrosPlus.Sim
         }
 
         /// <summary>0 (lost) to 1 (won).</summary>
-        double Playout(Game g, int p, Line line)
+        double Playout(Game g, int p, Line line, Review.Facts.Seen seen = null, bool careful = false)
         {
             int took = Lost(g, 1 - p), lost = Lost(g, p);
-            foreach (var pick in line.Picks)
+            if (line.Played != null) PlayRecorded(g, p, line.Played);
+            else foreach (var pick in line.Picks)
             {
                 if (g.Phase != "play" || g.Active != p) break;
                 try
@@ -331,10 +341,12 @@ namespace KrosPlus.Sim
             bots[p] = new Bot(mine);
             bool network = Policy.JudgedBy == "network";
             if (network) foreach (var b in bots) b.NetPick = Policy.Reply;
+            if (careful) bots = new Bot[] { new Planner(second) { Book = Book }, new Planner(second) { Book = Book } };
+            if (finish && g.Phase == "play" && g.Active == p) { if (careful) TurnOf(g, bots[p]); else bots[p].Imagined(g, p); }
             if (g.Phase == "play" && g.Active == p) g.Act(GameAction.End);
             int turns = 0;
-            for (; g.Phase == "play" && turns < horizon; turns++) bots[g.Active].Imagined(g, g.Active);
-            if (g.Phase != "play") return g.Winner == p ? 1.0 - Policy.Sooner * turns : g.Winner == Game.DRAW ? 0.5 : 0.0;
+            for (; g.Phase == "play" && turns < horizon; turns++) { seen?.Turn(turns, g); if (careful) TurnOf(g, bots[g.Active]); else bots[g.Active].Imagined(g, g.Active); }
+            if (g.Phase != "play") return g.Winner == p ? 1.0 - (careful ? 0 : Policy.Sooner) * turns : g.Winner == Game.DRAW ? 0.5 : 0.0;
             if (network)
             {
                 double z = 0.02 + 0.96 / (1.0 + Math.Exp(Net.BuiltIn.LogOdds(g, g.Active) * (g.Active == p ? -1 : 1)));
@@ -371,7 +383,7 @@ namespace KrosPlus.Sim
                 c.CostSet = null;
             }
             var hidden = v.Dofus[o].Where(d => !d.Revealed && !d.Destroyed).ToList();
-            var real = hidden.Select(d => d.Real).ToList();
+            var real = hidden.Select(d => d.Real).OrderBy(x => x).ToList();     // from a fixed order, so that the true one does not even change the luck of a guess
             v.Rng.Shuffle(real);
             for (int k = 0; k < hidden.Count; k++) hidden[k].Real = real[k];
             return v;

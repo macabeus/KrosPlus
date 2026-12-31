@@ -60,7 +60,7 @@ namespace KrosPlus.Sim
         public (int Value, int Turn)[] DieFloor;           // lowest d6 result, and the turn id it holds for
         public int[] CoinForced;                           // the turn id during which coins fall a player's way
         /// <summary>Per player: (game, player, options, prompt) -> index, or null for the card's default.</summary>
-        public Func<Game, int, IReadOnlyList<string>, string, int?>[] Choosers = new Func<Game, int, IReadOnlyList<string>, string, int?>[2];
+        public Func<Game, int, IReadOnlyList<string>, string, int?>[] Choosers;           // null on a copy
         public bool IsCopy;
         public bool Check;                                 // Act() verifies the invariants after every action
         public List<LogLine> Log;                          // null on a copy
@@ -80,8 +80,8 @@ namespace KrosPlus.Sim
         protected int batch, killNo;
         protected bool settling;
         bool endRequested, walking, inAuraKw;
-        List<(Minion M, int Amount, Source Source)> pendingHits = new List<(Minion, int, Source)>();
-        Queue<int> choiceQueue = new Queue<int>();
+        List<(Minion M, int Amount, Source Source)> pendingHits = new List<(Minion, int, Source)>(), spareHits;
+        Queue<int> choiceQueue;                            // null: no choice made in advance
         int[] lostPending;
 
         /// <summary>The god of each player, or null.</summary>
@@ -96,7 +96,8 @@ namespace KrosPlus.Sim
             Rng = new Rng(seed);
             Players = new[] { new PlayerState(), new PlayerState() };
             Minions = new List<Minion>();
-            Grid = new CellMap<Minion>();
+            Grid = new CellMap<Minion>(ordered: false);
+            Choosers = new Func<Game, int, IReadOnlyList<string>, string, int?>[2];
             Objects = new CellMap<GroundObject>();
             Dofus = new Dofus[2][];
             Prisms = new[] { new[] { true, true, true, true, true }, new[] { true, true, true, true, true } };
@@ -137,23 +138,89 @@ namespace KrosPlus.Sim
             g.Rng = seed == null ? Rng.Split() : Rng.Light(seed.Value);
             g.Players = new[] { Players[0].Clone(g.Rng.Split()), Players[1].Clone(g.Rng.Split()) };
             g.Minions = new List<Minion>(Minions.Count + 4);
-            g.Grid = new CellMap<Minion>();
+            g.Grid = new CellMap<Minion>(ordered: false);
             foreach (var m in Minions) { var c = m.Clone(); g.Minions.Add(c); g.Grid.Put(c.Cell, c); }
             g.Objects = Objects.Clone();
             g.Dofus = new[] { Copy(Dofus[0]), Copy(Dofus[1]) };
-            g.Prisms = new[] { (bool[])Prisms[0].Clone(), (bool[])Prisms[1].Clone() };
-            g.DofusInvulnerable = (int[])DofusInvulnerable.Clone();
-            g.Round = Round; g.TurnId = TurnId; g.Active = Active; g.Phase = Phase;
-            g.MulliganDone = (bool[])MulliganDone.Clone();
-            g.Winner = Winner; g.WinReason = WinReason;
-            g.DieFloor = ((int, int)[])DieFloor.Clone();
-            g.CoinForced = (int[])CoinForced.Clone();
-            g.uid = uid; g.killNo = killNo;
-            g.IsCopy = true; g.Log = null; g.Stats = null;
+            g.Prisms = new[] { new[] { Prisms[0][0], Prisms[0][1], Prisms[0][2], Prisms[0][3], Prisms[0][4] }, new[] { Prisms[1][0], Prisms[1][1], Prisms[1][2], Prisms[1][3], Prisms[1][4] } };
+            g.DofusInvulnerable = new[] { DofusInvulnerable[0], DofusInvulnerable[1] };
+            g.MulliganDone = Phase == "mulligan" ? (bool[])MulliganDone.Clone() : MulliganDone;       // over: nobody changes it any more
+            g.DieFloor = new[] { DieFloor[0], DieFloor[1] };
+            g.CoinForced = new[] { CoinForced[0], CoinForced[1] };
             g.DeathsThisTurn = new List<(string, int)>(DeathsThisTurn);
-            g.TargetOptional = TargetOptional;
+            CopyRest(g);
             return g;
         }
+
+        void CopyRest(Game g)
+        {
+            g.Round = Round; g.TurnId = TurnId; g.Active = Active; g.Phase = Phase;
+            g.Winner = Winner; g.WinReason = WinReason;
+            g.uid = uid; g.killNo = killNo;
+            g.IsCopy = true; g.Log = null; g.Stats = null;
+            g.TargetOptional = TargetOptional;
+        }
+
+        [ThreadStatic] static Stack<Game> returned;
+        List<Minion> copies;                               // of a borrowed copy: its minions, for the next one
+        /// <summary>A Clone for a moment: Return it when done, and nothing of it may be kept. A look-ahead makes thousands, and in the
+        /// game's Mono every new object waits for one lock that all threads share, so what the last one left is filled again.</summary>
+        internal Game Borrow(ulong seed) => Lend(seed, false);
+        /// <summary>The same for a copy that is to go on exactly as this one would, with the same dice and decks. This one must be a copy that nobody plays on.</summary>
+        internal Game Twin() => Lend(Seed, true);
+
+        Game Lend(ulong seed, bool twin)
+        {
+            var old = returned?.Count > 0 ? returned.Pop() : null;
+            var g = new Game();                             // new: so nothing that was under way in the old one can stay
+            g.Seed = Seed; g.Gods = Gods;
+            g.Rng = twin ? Rng.Twin(old?.Rng) : Rng.Light(seed, old?.Rng);
+            g.pendingHits = old?.pendingHits ?? g.pendingHits;
+            g.pendingHits.Clear();
+            g.spareHits = old?.spareHits;
+            g.spareHits?.Clear();
+            if (old?.batchEnd != null) (g.batchEnd = old.batchEnd).Of = g;
+            g.Players = old?.Players ?? new PlayerState[2];
+            for (int p = 0; p < 2; p++) g.Players[p] = Players[p].Borrow(old?.Players[p], g.Rng, twin);
+            g.Grid = old?.Grid ?? new CellMap<Minion>(ordered: false);
+            g.Objects = old?.Objects ?? new CellMap<GroundObject>();
+            g.Objects.Fill(Objects);
+            g.Grid.Clear();
+            g.Minions = old?.Minions ?? new List<Minion>(Minions.Count + 4);
+            g.Minions.Clear();
+            g.copies = old?.copies ?? new List<Minion>();
+            for (int i = 0; i < Minions.Count; i++)
+            {
+                Minion m;
+                if (i < g.copies.Count) m = g.copies[i].Fill(Minions[i]); else g.copies.Add(m = Minions[i].Clone());
+                g.Minions.Add(m);
+                g.Grid.Put(m.Cell, m);
+            }
+            if (old == null) g.Dofus = new[] { Copy(Dofus[0]), Copy(Dofus[1]) };
+            else
+            {
+                g.Dofus = old.Dofus;
+                for (int p = 0; p < 2; p++) for (int r = 0; r < ROWS; r++) g.Dofus[p][r].Fill(Dofus[p][r]);
+            }
+            g.Prisms = old?.Prisms ?? new[] { new bool[ROWS], new bool[ROWS] };
+            for (int p = 0; p < 2; p++) for (int r = 0; r < ROWS; r++) g.Prisms[p][r] = Prisms[p][r];
+            g.DofusInvulnerable = old?.DofusInvulnerable ?? new int[2];
+            g.DieFloor = old?.DieFloor ?? new (int, int)[2];
+            g.CoinForced = old?.CoinForced ?? new int[2];
+            for (int p = 0; p < 2; p++) (g.DofusInvulnerable[p], g.DieFloor[p], g.CoinForced[p]) = (DofusInvulnerable[p], DieFloor[p], CoinForced[p]);
+            g.DeathsThisTurn = old?.DeathsThisTurn ?? new List<(string, int)>();
+            g.DeathsThisTurn.Clear();
+            g.DeathsThisTurn.AddRange(DeathsThisTurn);
+            g.MulliganDone = Phase == "mulligan" ? (bool[])MulliganDone.Clone() : MulliganDone;
+            CopyRest(g);
+            return g;
+        }
+
+        /// <summary>The next play is one of LegalActions: no need to check it again.</summary>
+        internal void Known() => known = true;
+        bool known;
+
+        internal void Return() { if (copies != null) (returned ??= new Stack<Game>()).Push(this); }
 
         static Dofus[] Copy(Dofus[] side)
         {
@@ -297,7 +364,31 @@ namespace KrosPlus.Sim
             }
             return found;
         }
-        public List<Minion> RowMinions(int row) => Minions.Where(m => m.Row == row).OrderBy(m => m.Col).ToList();
+        public List<Minion> RowMinions(int row)
+        {
+            var found = new List<Minion>();
+            foreach (var m in Minions)
+            {
+                if (m.Row != row) continue;
+                int at = found.Count;
+                while (at > 0 && found[at - 1].Col > m.Col) at--;
+                found.Insert(at, m);
+            }
+            return found;
+        }
+        /// <summary>All minions: those of p first, each side from the top row down, from left to right.</summary>
+        List<Minion> ByRow(int p)
+        {
+            var found = new List<Minion>(Minions.Count);
+            int Key(Minion m) => (m.Owner != p ? 1000 : 0) + m.Row * 20 + m.Col;
+            foreach (var m in Minions)
+            {
+                int at = found.Count;
+                while (at > 0 && Key(found[at - 1]) > Key(m)) at--;
+                found.Insert(at, m);
+            }
+            return found;
+        }
         public int CountTag(int p, string tag) => Minions.Count(m => m.Owner == p && HasTag(m, tag));
 
         /// <summary>1 + the number of fake Dofus of the opponent that are destroyed.</summary>
@@ -458,7 +549,7 @@ namespace KrosPlus.Sim
             foreach (var _ in gone) DrawOne(p, true);
             foreach (var c in gone) pl.Deck.Insert(Rng.Randrange(pl.Deck.Count + 1), c);
             MulliganDone[p] = true;
-            Ev($"MULLIGAN <{p}> replaced {gone.Count} card(s)");
+            if (Logging) Ev($"MULLIGAN <{p}> replaced {gone.Count} card(s)");
             if (gone.Count > 0)
                 EvTo(p, $"MULLIGAN <{p}> replaced: {string.Join(", ", Enumerable.Reverse(gone))} | hand now: {string.Join(", ", pl.Hand)}");
         }
@@ -490,11 +581,11 @@ namespace KrosPlus.Sim
             if (Round > MAX_ROUNDS) { DecideOnTime(); return; }
             TurnId++;
             Active = p;
-            DeathsThisTurn = new List<(string, int)>();
+            DeathsThisTurn.Clear();
             var pl = Players[p];
             pl.Ap = Math.Min(Round, MAX_AP);
             Ev("");
-            Ev($"=== TURN {Round} <{p}> === AP {pl.Ap}");
+            if (Logging) Ev($"=== TURN {Round} <{p}> === AP {pl.Ap}");
             if (Array.IndexOf(Prisms[0], true) < 0 && Array.IndexOf(Prisms[1], true) < 0 && !Objects.Items().Any(o => o.Value.Name.EndsWith(" Prism"))) RespawnPrisms();
             foreach (var m in Each())
                 if (m.Owner == p && m.Alive && Of(m, m.Def.OnStartOfTurn) is Action<Game, Minion> h)
@@ -523,7 +614,7 @@ namespace KrosPlus.Sim
             if (Phase == "over") return;
             if (Logging)
             {
-                Ev($"    -- end: {unspent} AP unspent, reserve {pl.Reserve}, hand {pl.Hand.Count}");
+                if (Logging) Ev($"    -- end: {unspent} AP unspent, reserve {pl.Reserve}, hand {pl.Hand.Count}");
                 Ev("       " + BoardLine());
                 Log.Add(new LogLine { Text = "       " + DofusLine(), PrivateTo = -1, Views = new[] { "       " + DofusLine(0), "       " + DofusLine(1) } });
             }
@@ -553,7 +644,7 @@ namespace KrosPlus.Sim
                     Settle();
                 }
             // After the minions (recorded: a Tormented Lily, then a trap).
-            foreach (var card in Players[p].Hand.ToList())
+            foreach (var card in Timed(Players[p].Hand))
                 if (card.Def.Turns > 0 && Winner == null && Players[p].Hand.Contains(card))
                 {
                     using (Holding(card))
@@ -591,6 +682,13 @@ namespace KrosPlus.Sim
             foreach (var m in Minions) m.Temps?.RemoveAll(t => t.Until <= TurnId);
         }
 
+        static readonly List<Card> noCards = new List<Card>();
+        static List<Card> Timed(List<Card> hand)
+        {
+            foreach (var c in hand) if (c.Def.Turns > 0) return hand.ToList();
+            return noCards;
+        }
+
         /// <summary>On a copy: player p's END OF TURN effects and walk, as if their turn ended now.</summary>
         public void SimulateWalk(int p)
         {
@@ -608,11 +706,18 @@ namespace KrosPlus.Sim
         {
             // p is the active player: the front ones come first. Recorded: looked at anew after each, so one that
             // charged meanwhile may come earlier.
-            var walked = new HashSet<Minion>();
+            var walked = new List<Minion>();
+            int d = Direction(Active);
             while (Winner == null)
             {
                 Minion m = null;
-                foreach (var o in Allies(p)) if (!walked.Contains(o)) { m = o; break; }
+                int first = 0;                           // the first of Allies(p) that has not
+                foreach (var o in Minions)
+                {
+                    if (o.Owner != p) continue;
+                    int at = (o.Col * 8 + o.Row) * d;
+                    if ((m == null || at > first) && !walked.Contains(o)) (m, first) = (o, at);
+                }
                 if (m == null) break;
                 walked.Add(m);
                 if (!m.Alive || m.Owner != p) continue;
@@ -622,7 +727,7 @@ namespace KrosPlus.Sim
                 if (mp <= 0 && RangeOf(m) < 2) continue;
                 walker = m;
                 Advance(m, mp);
-                if (walker != null) walked.Add(walker);
+                if (walker != null && walker != m) walked.Add(walker);
                 walker = null;
             }
         }
@@ -767,7 +872,7 @@ namespace KrosPlus.Sim
             else
             {
                 if (spec == "minion" || spec == "ally" || spec == "enemy" || spec == "any")
-                    foreach (var m in Minions.OrderBy(m => m.Owner != p).ThenBy(m => m.Row).ThenBy(m => m.Col))
+                    foreach (var m in ByRow(p))
                     {
                         if (spec == "ally" && m.Owner != p || spec == "enemy" && m.Owner == p) continue;
                         if (m.Owner != p && HasKw(m, "untargetable")) continue;
@@ -813,12 +918,13 @@ namespace KrosPlus.Sim
             if (Phase != "play") return acts;
             int p = Active;
             var pl = Players[p];
-            var seen = new HashSet<(string, int?, int, int)>();
             for (int i = 0; i < pl.Hand.Count; i++)
             {
                 var card = pl.Hand[i];
                 var d = card.Def;
-                if (!seen.Add((card.Name, card.CostSet, card.CostDelta, card.FreeOn)) || !Affordable(p, card, withReserve ? pl.Reserve : 0)) continue;
+                bool again = false;
+                for (int k = 0; k < i && !again; k++) { var o = pl.Hand[k]; again = o.Name == card.Name && o.CostSet == card.CostSet && o.CostDelta == card.CostDelta && o.FreeOn == card.FreeOn; }
+                if (again || !Affordable(p, card, withReserve ? pl.Reserve : 0)) continue;
                 var cells = d.IsMinion ? CellsFor(p, d) : null;
                 if (cells != null && cells.Count == 0) continue;
                 var targets = TargetsFor(p, d);
@@ -839,7 +945,7 @@ namespace KrosPlus.Sim
         public virtual void Act(GameAction action, IEnumerable<int> choices = null)
         {
             if (Phase != "play") throw new IllegalPlayException("the game is not in play (phase " + Phase + ")");
-            choiceQueue = new Queue<int>(choices ?? Enumerable.Empty<int>());
+            choiceQueue = choices == null ? null : new Queue<int>(choices);
             try
             {
                 if (action.Kind == ActionKind.End) EndTurn();
@@ -851,7 +957,7 @@ namespace KrosPlus.Sim
                     if (endRequested) { endRequested = false; EndTurn(); }
                 }
             }
-            finally { choiceQueue.Clear(); }
+            finally { choiceQueue = null; }
             if (Check && !IsCopy)
             {
                 var problems = InvariantProblems();
@@ -898,7 +1004,7 @@ namespace KrosPlus.Sim
             pl.Ap += n;
             pl.Reserve = 0;
             if (Stats != null) Stats[p].ReserveUsed += n;
-            Ev($"    <{p}> uses the AP reserve: AP +{n} -> {pl.Ap}");
+            if (Logging) Ev($"    <{p}> uses the AP reserve: AP +{n} -> {pl.Ap}");
         }
 
         /// <summary>Throws IllegalPlayException when the play is not allowed, before anything changes.</summary>
@@ -922,7 +1028,7 @@ namespace KrosPlus.Sim
 
         protected virtual void Play(int p, GameAction action)
         {
-            CheckPlay(p, action);
+            if (known) known = false; else CheckPlay(p, action);
             var pl = Players[p];
             var card = CardOf(p, action);
             var d = card.Def;
@@ -976,7 +1082,7 @@ namespace KrosPlus.Sim
                     // It went through the discard pile: what made it cheaper is over.
                     card.CostSet = null; card.CostDelta = ctx.KeepDearer; card.DearerBy = 0;
                     using (ctx.KeptBy == null ? null : DeathOf(ctx.KeptBy)) pl.Hand.Add(card);
-                    Ev($"    <{p}> gets {card.Name} back in hand");
+                    if (Logging) Ev($"    <{p}> gets {card.Name} back in hand");
                 }
             }
             Resolved();
@@ -1038,7 +1144,7 @@ namespace KrosPlus.Sim
         void DecideOnDofus()
         {
             if (together > 0) return;
-            bool Lost(int p) => Dofus[p].Count(d => d.Destroyed && d.Real) >= 2;
+            bool Lost(int p) { int n = 0; foreach (var d in Dofus[p]) if (d.Destroyed && d.Real) n++; return n >= 2; }
             if (Lost(0) || Lost(1)) Finish(!Lost(1) ? 1 : !Lost(0) ? 0 : DRAW, "DOFUS_DESTROYED");
         }
 
@@ -1049,7 +1155,7 @@ namespace KrosPlus.Sim
             WinReason = reason;
             Phase = "over";
             Ev("      ## the match is decided");
-            Ev($"RESULT: {(winner == DRAW ? "DRAW" : $"<{winner}> WON")} ({reason}) after {Round} turns");
+            if (Logging) Ev($"RESULT: {(winner == DRAW ? "DRAW" : $"<{winner}> WON")} ({reason}) after {Round} turns");
         }
 
         void DecideOnTime()

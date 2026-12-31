@@ -106,13 +106,26 @@ it from your computer, after you confirm (there is no undo). **Decks** shows the
 opponent's, the cards the match showed: the game never sends their whole deck.
 For a draft it also shows the gods you drew, the cards you were offered at each pick, and the ones you took. **Replay** plays the match
 again from your side, through the game's own spectator view: every card, move and attack as it
-happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A bar at the top pauses it (or press Space), changes the speed, hides or shows the opponent's known cards, or leaves; the game
+happened, and in the mulligan the cards you chose to replace, marked before they are swapped. A small player at
+the top right pauses it (or press Space), changes the speed, hides or shows the opponent's known cards (the eye), or leaves; the game
 menu's *Stop watching* leaves too. The overlay works in a replay as in the match: the opponent's
-hand tags and known cards, the hand sizes, and your pile (F7), counted from the deck you played
+hand tags and known cards (the list of their hand comes when the mouse is on their card count), the hand sizes, and your pile (F7), counted from the deck you played
 that match with. You stay connected (chat, friends) while you watch; your friends
 see you in the menu as before.
 
 ![A replay: the bar at the top, and the opponent's cards face up in their hand](docs/images/replay.jpg)
+
+The replay also goes over your plays, like the review of a chess match; it starts by itself. The offline bot
+judges each of your turns by what you could know then, never by the hidden cards or by how it turned out: a chart shows your
+chance to win over the match, with marks for mistakes (?), blunders (??), great (!) and brilliant (!!) plays. The arrows go from mark to mark, and a click
+on the line goes to that turn. Click a mark and the
+replay goes to that turn: a card shows what you could play, with the chance of each choice, why
+the better one is better, and how much was luck. The same card comes by itself when the replay passes a mark. The first review of a match takes a minute or two while you
+watch, then it is saved. It judges as well as the bot plays, so take it as a second opinion. Only finished matches can be reviewed.
+
+When a match of any kind ends, offline ones included, the result screen shows its numbers beside the
+result (damage to Dofus, Dofus destroyed, minions lost, cards played, AP spent, your best attacker) and a **REPLAY**
+button, which opens the replay after your rewards.
 
 Matches are saved from the moment KrosPlus is installed. A match you rejoined after a disconnection
 is kept for analysis but cannot be replayed.

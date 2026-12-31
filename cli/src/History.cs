@@ -35,6 +35,29 @@ public sealed class HistoryFile
         return (cols, rows);
     }
 
+    /// <summary>The messages of a match, as the match review and `sim check` read them.</summary>
+    public IEnumerable<(int Seq, int Turn, string Type, string Json)> Messages(long match) =>
+        Query($"SELECT seq, COALESCE(turn, 0), type, json FROM messages WHERE match_id = {match} AND json IS NOT NULL ORDER BY seq").Rows
+            .Select(r => (Convert.ToInt32(r[0]), Convert.ToInt32(r[1]), (string)r[2], (string)r[3]));
+
+    /// <summary>The saved review of a match; null when there is none from this version of the review.</summary>
+    public KrosPlus.Sim.Review.MatchReview? Review(long match)
+    {
+        using var db = Open();
+        if (Convert.ToInt64(db.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'reviews'")) == 0) return null;
+        return db.Scalar("SELECT data FROM reviews WHERE match_id = ? AND engine = ?", match, KrosPlus.Sim.Review.MatchReview.Engine) is string data ? KrosPlus.Sim.Review.MatchReview.FromJson(data) : null;
+    }
+
+    /// <summary>The only thing the command line writes into the file. The mod brings the file to a new layout, not this.</summary>
+    public void SaveReview(long match, KrosPlus.Sim.Review.MatchReview review)
+    {
+        using var db = new KrosPlus.Sqlite(Path);
+        db.Exec("PRAGMA busy_timeout = 5000");
+        if (db.Scalar("SELECT value FROM meta WHERE key = 'schema_version'") as string != KrosPlus.HistorySchema.Version.ToString())
+            throw new CliError("the match history has another table layout: install this KrosPlus and start the game once, then save the review");
+        db.Run("INSERT OR REPLACE INTO reviews(match_id, engine, made_at, data) VALUES (?,?,?,?)", match, KrosPlus.Sim.Review.MatchReview.Engine, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture), review.ToJson());
+    }
+
     public static string Line(string[] cols, object[] r)
     {
         string V(string c) => Cell(r[Array.IndexOf(cols, c)]);

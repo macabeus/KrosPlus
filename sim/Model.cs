@@ -92,9 +92,15 @@ namespace KrosPlus.Sim
         bool shared;                         // with a copy: the one that changes takes its own
         public Counters Clone()
         {
-            if (values == null || values.Count == 0) return new Counters();
-            if (!shared) shared = true;
-            return new Counters { values = values, shared = true };
+            var c = new Counters();
+            c.Fill(this);
+            return c;
+        }
+        /// <summary>This becomes a copy of `from`.</summary>
+        internal void Fill(Counters from)
+        {
+            (values, shared) = from.values == null || from.values.Count == 0 ? (null, false) : (from.values, true);
+            if (shared) from.shared = true;
         }
         void Own()
         {
@@ -122,18 +128,26 @@ namespace KrosPlus.Sim
     {
         static readonly T[] empty = new T[Game.COLS * Game.ROWS];
         T[] at = empty;                      // its own from the first Put on
-        readonly List<Cell> order = new List<Cell>();
+        static readonly List<Cell> nowhere = new List<Cell>();
+        readonly bool ordered;
+        List<Cell> order = nowhere;          // likewise
+        /// <summary>ordered: false for a map that nobody walks through, only looks up.</summary>
+        public CellMap(bool ordered = true) { this.ordered = ordered; }
         static int Index(int c, int r) => c >= 0 && c < Game.COLS && r >= 0 && r < Game.ROWS ? c * Game.ROWS + r : -1;
         public T this[int c, int r] { get { int i = Index(c, r); return i < 0 ? null : at[i]; } }
         public T this[Cell c] => this[c.Col, c.Row];
         public bool Has(int c, int r) => this[c, r] != null;
         public bool Has(Cell c) => this[c.Col, c.Row] != null;
-        public int Count => order.Count;
+        public int Count { get; private set; }
         public void Put(Cell c, T value)
         {
             int i = Index(c.Col, c.Row);
             if (at == empty) at = new T[Game.COLS * Game.ROWS];
-            if (at[i] == null) order.Add(c);
+            if (at[i] == null)
+            {
+                Count++;
+                if (ordered) { if (order == nowhere) order = new List<Cell>(); order.Add(c); }
+            }
             at[i] = value;
         }
         public bool Remove(Cell c)
@@ -141,18 +155,38 @@ namespace KrosPlus.Sim
             int i = Index(c.Col, c.Row);
             if (i < 0 || at[i] == null) return false;
             at[i] = null;
-            return order.Remove(c);
+            Count--;
+            if (ordered) order.Remove(c);
+            return true;
         }
         public IReadOnlyList<Cell> Cells => order;
         public IEnumerable<T> Values => order.Select(c => this[c]);
         /// <summary>A copy of the content, in order: safe to walk while things come and go.</summary>
         public List<(Cell Cell, T Value)> Items() => order.Select(c => (c, this[c])).ToList();
+        /// <summary>This becomes what `from` is.</summary>
+        internal void Fill(CellMap<T> from)
+        {
+            if (from.Count > 0) { if (at == empty) at = (T[])from.at.Clone(); else Array.Copy(from.at, at, at.Length); }
+            else Clear();
+            Count = from.Count;
+            if (order != nowhere) order.Clear();
+            if (!ordered || from.Count == 0) return;
+            if (order == nowhere) order = new List<Cell>();
+            order.AddRange(from.order);
+        }
+        internal void Clear()
+        {
+            if (at != empty) Array.Clear(at, 0, at.Length);
+            if (order != nowhere) order.Clear();
+            Count = 0;
+        }
         public CellMap<T> Clone()
         {
-            var m = new CellMap<T>();
-            if (order.Count == 0) return m;
+            var m = new CellMap<T>(ordered);
+            if (Count == 0) return m;
             m.at = (T[])at.Clone();
-            m.order.AddRange(order);
+            m.Count = Count;
+            if (ordered) m.order = new List<Cell>(order);
             return m;
         }
     }
@@ -173,6 +207,13 @@ namespace KrosPlus.Sim
 
         public Card(string name, int uid, int? costSet = null) { Name = name; Uid = uid; CostSet = costSet; }
         public Card Clone() => (Card)MemberwiseClone();
+        /// <summary>This becomes a copy of `from`: every field (SimPoolTests sees to it).</summary>
+        internal Card Fill(Card from)
+        {
+            name = from.name; Def = from.Def; Uid = from.Uid; CostSet = from.CostSet; CostDelta = from.CostDelta;
+            DearerBy = from.DearerBy; FreeOn = from.FreeOn; Held = from.Held; Shown = from.Shown;
+            return this;
+        }
         public override string ToString() => name;
     }
 
@@ -192,8 +233,8 @@ namespace KrosPlus.Sim
         public bool Replaced;                // it arrived in place of another card
         public int? CostSet;                 // of its card, which keeps them when it goes back to a hand or a deck
         public int CostDelta;
-        public string Card { get; }
-        public CardDef Def { get; }
+        public string Card { get; private set; }
+        public CardDef Def { get; private set; }
         public Source Killer;
         public List<Temp> Temps;             // null when there is none
         public Counters Counters = new Counters();
@@ -212,7 +253,7 @@ namespace KrosPlus.Sim
         public Cell Cell => new Cell(Col, Row);
         public IEnumerable<string> Keywords => keywords;
         /// <summary>Carries the keyword itself; see Game.HasKw for silence and auras.</summary>
-        public bool Carries(string kw) => keywords.Contains(kw);
+        public bool Carries(string kw) => keywords.Count > 0 && keywords.Contains(kw);
         public void AddKeyword(string kw) { if (!keywords.Contains(kw)) keywords = new HashSet<string>(keywords) { kw }; }
         public void DropKeyword(string kw) { if (keywords.Contains(kw)) { keywords = new HashSet<string>(keywords); keywords.Remove(kw); } }
 
@@ -224,6 +265,18 @@ namespace KrosPlus.Sim
             return m;
         }
 
+        /// <summary>This becomes a copy of `from`: every field (SimPoolTests sees to it).</summary>
+        internal Minion Fill(Minion from)
+        {
+            Uid = from.Uid; Owner = from.Owner; Col = from.Col; Row = from.Row; Attack = from.Attack; Life = from.Life; MaxLife = from.MaxLife; Armor = from.Armor;
+            Mp = from.Mp; Range = from.Range; Resistance = from.Resistance; EnteredTurn = from.EnteredTurn; KillNo = from.KillNo;
+            Silenced = from.Silenced; OnBoard = from.OnBoard; Dead = from.Dead; AskedBy = from.AskedBy; Asked = from.Asked; Replaced = from.Replaced;
+            CostSet = from.CostSet; CostDelta = from.CostDelta; Card = from.Card; Def = from.Def; Killer = from.Killer; Joined = from.Joined; keywords = from.keywords;
+            Temps = from.Temps == null || from.Temps.Count == 0 ? null : new List<Temp>(from.Temps);
+            Counters.Fill(from.Counters);
+            return this;
+        }
+
         public override string ToString() => $"<P{Owner} {Card} {Attack}/{Life}{(Armor > 0 ? $"+{Armor}AR" : "")} @{Col},{Row}>";
     }
 
@@ -231,25 +284,36 @@ namespace KrosPlus.Sim
     public sealed class Dofus
     {
         public int Life = Game.DOFUS_LIFE;
-        public readonly int Home;            // the row it started on: who it is, wherever it goes
+        public int Home { get; private set; } // the row it started on: who it is, wherever it goes
         public bool Real, Revealed, Destroyed;
         public string DestroyedBy;
-        public List<(string Name, int By)> Attached = new List<(string, int)>();
+        /// <summary>To read; Attach and Detach change it.</summary>
+        public List<(string Name, int By)> Attached { get; private set; } = none;
         public Counters Counters = new Counters();
+        static readonly List<(string, int)> none = new List<(string, int)>();
+        public void Attach(string name, int by) { if (Attached == none) Attached = new List<(string, int)>(); Attached.Add((name, by)); }
+        public int Detach(string name = null) => Attached == none ? 0 : Attached.RemoveAll(a => name == null || a.Name == name);
         public Dofus(bool real, int home) { Real = real; Home = home; }
         public Dofus Clone()
         {
             var d = (Dofus)MemberwiseClone();
-            d.Attached = Attached.Count == 0 ? new List<(string, int)>() : new List<(string, int)>(Attached);
+            if (Attached != none) d.Attached = Attached.Count == 0 ? none : new List<(string, int)>(Attached);
             d.Counters = Counters.Clone();
             return d;
+        }
+        /// <summary>This becomes a copy of `from`: every field (SimPoolTests sees to it).</summary>
+        internal void Fill(Dofus from)
+        {
+            Life = from.Life; Home = from.Home; Real = from.Real; Revealed = from.Revealed; Destroyed = from.Destroyed; DestroyedBy = from.DestroyedBy;
+            Attached = from.Attached.Count == 0 ? none : new List<(string, int)>(from.Attached);
+            Counters.Fill(from.Counters);
         }
     }
 
     public sealed class PlayerState
     {
         List<Card> deck = new List<Card>();
-        Rng unshuffled;                                         // not null: deck is still the list of the match this is a copy of
+        volatile Rng unshuffled;                                // not null: deck is still the list of the match this is a copy of
         /// <summary>The top of the deck is the END of the list. A copy shares it, unshuffled, until it is looked at:
         /// most look-aheads never draw.</summary>
         public List<Card> Deck
@@ -257,21 +321,38 @@ namespace KrosPlus.Sim
             get
             {
                 if (unshuffled == null) return deck;
-                var own = new List<Card>(deck.Count + 2);
-                foreach (var c in deck) own.Add(c.Clone());
-                unshuffled.Shuffle(own);
-                unshuffled = null;
-                return deck = own;
+                lock (this)                                     // the threads of a review copy the same match at the same time
+                {
+                    if (unshuffled == null) return deck;
+                    var own = ownDeck ?? new List<Card>(deck.Count + 2);
+                    ownDeck = null;
+                    foreach (var c in deck) own.Add(Copy(c));
+                    if (!inOrder) unshuffled.Shuffle(own);
+                    deck = own;
+                    unshuffled = null;                          // last: from here on the others take the deck without waiting
+                    return own;
+                }
             }
             set { deck = value; unshuffled = null; }
         }
         public List<Card> Hand = new List<Card>();
+        bool inOrder;                                           // of a twin: the shared deck is copied as it is
         List<string> discard = new List<string>();
         bool borrowed;                                          // discard may be read by a copy, or by the match this is a copy of
         /// <summary>Card names, oldest first.</summary>
         public List<string> Discard
         {
-            get { if (borrowed) { discard = new List<string>(discard); borrowed = false; } return discard; }
+            get
+            {
+                if (borrowed)
+                {
+                    var own = ownDiscard;
+                    ownDiscard = null;
+                    if (own == null) own = new List<string>(discard); else own.AddRange(discard);
+                    (discard, borrowed) = (own, false);
+                }
+                return discard;
+            }
         }
         public int Ap, Reserve;
         /// <summary>AP less for the next card played.</summary>
@@ -285,6 +366,45 @@ namespace KrosPlus.Sim
             Hand = new List<Card>(hand.Count + 2);
             foreach (var c in hand) Hand.Add(c.Clone());
         }
+        // What a borrowed copy (Game.Borrow) leaves to the next one: its cards and its lists.
+        List<Card> cards;                                       // null: not a borrowed one
+        int used;
+        List<Card> ownDeck;
+        List<string> ownDiscard;
+        Rng dice;
+
+        Card Copy(Card c)
+        {
+            if (cards == null) return c.Clone();
+            if (used < cards.Count) return cards[used++].Fill(c);
+            c = c.Clone();
+            cards.Add(c);
+            used++;
+            return c;
+        }
+
+        /// <summary>A copy of this in what is left of `old`, a borrowed copy that nobody uses any more, or a new borrowed one.</summary>
+        internal PlayerState Borrow(PlayerState old, Rng from, bool twin = false)
+        {
+            borrowed = true;
+            var top = Deck;                                     // first: it may still have to be shuffled
+            var s = old ?? new PlayerState { cards = new List<Card>() };
+            if (old != null)
+            {
+                if (s.unshuffled == null) (s.ownDeck = s.deck).Clear();
+                if (!s.borrowed) (s.ownDiscard = s.discard).Clear();
+            }
+            s.used = 0;
+            s.unshuffled = s.dice = twin ? Rng.Light(0, s.dice) : from.Split(s.dice);
+            s.inOrder = twin;
+            s.deck = top;
+            (s.discard, s.borrowed) = (discard, true);
+            s.Hand.Clear();
+            foreach (var c in Hand) s.Hand.Add(s.Copy(c));
+            s.Ap = Ap; s.Reserve = Reserve; s.NextCheaper = NextCheaper; s.Seeds = Seeds; s.Counters.Fill(Counters);
+            return s;
+        }
+
         /// <summary>shuffle: the dice for the order of the copy's deck.</summary>
         public PlayerState Clone(Rng shuffle)
         {

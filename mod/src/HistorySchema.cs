@@ -10,7 +10,7 @@ namespace KrosPlus
         // The layout of the tables. Once released, a file is never rebuilt: a change to the tables
         // raises Version and adds the step that brings a file of the previous version up to it, at
         // the end of Upgrades. Then change Sql (for new files) and docs/match-history.md the same way.
-        public const int Version = 4;
+        public const int Version = 5;
 
         // Upgrades[i] takes a file from version i + 1 to i + 2 (SQL, run in one transaction).
         public static readonly string[] Upgrades =
@@ -26,6 +26,8 @@ namespace KrosPlus
             "UPDATE events SET instance = NULLIF(CAST(substr(data, instr(data, '\"CardInstanceId\":') + 17) AS INTEGER), 0) WHERE instance IS NULL AND instr(data, '\"CardInstanceId\":') > 0;",
             // 3 → 4: the draft a match belongs to (the tables of drafts are new, made by Sql).
             "ALTER TABLE matches ADD COLUMN draft_id INTEGER;",
+            // 4 → 5: the match reviews (a new table, made by Sql).
+            "",
         };
 
         // Keep in step with docs/match-history.md.
@@ -93,6 +95,11 @@ CREATE TABLE IF NOT EXISTS events(
   parent_type TEXT,
   data TEXT,                           -- JSON of every field of the event
   PRIMARY KEY(match_id, seq));
+CREATE TABLE IF NOT EXISTS reviews(    -- the match review: each of your decisions against the bot's best ideas
+  match_id INTEGER PRIMARY KEY,
+  engine INTEGER NOT NULL,             -- the version of the review that made it; one from an older version is made again
+  made_at TEXT NOT NULL,               -- UTC, ISO 8601
+  data TEXT NOT NULL);                 -- JSON, see docs/match-history.md
 CREATE TABLE IF NOT EXISTS cards(     -- every card of the game, written at each start
   id INTEGER PRIMARY KEY,              -- trading card id, as messages and events give it
   data_id INTEGER,                     -- the card's rules: printings of one card (foil...) share it
@@ -143,7 +150,7 @@ FROM parts p JOIN cards c ON c.id = p.card_id GROUP BY p.match_id, p.side, c.dat
             "as protobuf (replayed by KrosPlus) and as JSON (json); events holds every game event the client executed, " +
             "decoded (data is JSON), with turn and side. match_cards (a view) sums up the cards of each match: per player, the copies " +
             "seen of the deck, times played and first turn played; join it to matches on match_id for questions about cards. drafts and draft_cards hold the cards offered and taken " +
-            "at each pick of a draft (matches.draft_id). cards holds every card of the game; gods maps god ids. account keeps " +
+            "at each pick of a draft (matches.draft_id). reviews holds the match reviews: marked mistakes and good plays, with chances to win. cards holds every card of the game; gods maps god ids. account keeps " +
             "the last login's account, collection and god statistics messages as JSON. " +
             "See docs/match-history.md in the KrosPlus repository.";
 
