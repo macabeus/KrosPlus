@@ -36,6 +36,22 @@ public class SimRulesTests
     }
 
     [Fact]
+    public void Full_Moon_lends_its_Boowolves_one_armor_however_many_there_are()
+    {
+        var g = Ready();                                          // recorded: match 218, turn 4
+        var wolf = Put(g, 0, "Boowolf", 3, 0);
+        var other = Put(g, 1, "Boowolf", 6, 0);
+        var moon = Put(g, 0, "Full Moon", 2, 1);
+        Assert.Equal((1, 0, 0), (g.ResistanceOf(wolf), g.ResistanceOf(moon), g.ResistanceOf(other)));
+        var second = Put(g, 0, "Full Moon", 2, 2);
+        Assert.Equal(1, g.ResistanceOf(wolf));
+        moon.Silenced = true;
+        Assert.Equal(1, g.ResistanceOf(wolf));
+        second.Silenced = true;
+        Assert.Equal(0, g.ResistanceOf(wolf));
+    }
+
+    [Fact]
     public void The_same_seed_gives_the_same_match()
     {
         string Log(ulong seed) => Runner.Play(new Game(Cards("cra_aggro"), Cards("sram_combo"), seed), new Bot(), new Bot(), true).LogText();

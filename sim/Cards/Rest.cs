@@ -246,8 +246,9 @@ namespace KrosPlus.Sim.Cards
             });
             Card("Full Moon", d =>
             {
-                d.Aura = Leader("mulou", 1);
-                d.ModifyDamage = (g, me, m, n, s) => m.Owner == me.Owner && g.HasTag(m, "mulou") ? n - 1 : n;
+                // Its armor does not add up, however many there are.
+                d.Aura = (g, me, o) => o == me || o.Owner != me.Owner || !g.HasTag(o, "mulou") ? null
+                    : new Bonus { Attack = 1, Resistance = g.Minions.First(m => m.Card == me.Card && m.Owner == me.Owner && !m.Silenced && m != o) == me ? 1 : 0 };
             });
             Play("Fumfamfim", "ally", (g, c) => g.Swap(c.Minion, c.Target));
             Card("Grufon", d => d.OnPlay = (g, c) => { if (g.FlipCoin(c.Player, c.Minion)) for (int r = 0; r < Game.ROWS; r++) g.RevealDofus(1 - c.Player, r); });

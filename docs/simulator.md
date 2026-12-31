@@ -136,7 +136,7 @@ does not show. To try a change in the code, put it behind a new setting in `Poli
 ### How close it is to the real game
 
 `krosplus sim check` plays the matches of your own history again, one recorded play or end of turn at a time, and lists
-where the simulator ends up elsewhere than the server did. On the author's 216 matches all 17,138 steps come out
+where the simulator ends up elsewhere than the server did. On the author's 220 matches all 17,375 steps come out
 exactly as recorded. A name (`--card`) or match ids narrow it down, and `--verbose` shows each difference. Luck and
 hidden cards are taken from the recording where it shows them. This checks only cards that were played in those
 matches: every collectible card was played at least once, but some star levels never were and follow their text, and comments with
