@@ -161,7 +161,7 @@ namespace KrosPlus
             ui.setGameType(GameType.Friendly);          // the one that shows PLAY alone
             foreach (var cell in ui.GetComponentsInChildren<GodButton>(true)) Redden(cell);
             MakeTabs(ui);
-            stage = RandomStage.Make(ui, Glow(ui), nothing.GetComponent<Text>(), OfflineCatalog.Decks.Select(d => d.God).Distinct());
+            stage = RandomStage.Make(ui, Preview(ui), Glow(ui), nothing.GetComponent<Text>(), OfflineCatalog.Decks.Select(d => d.God).Distinct());
             Show(ui, OfflineChoice.Opponent);
         }
 
@@ -305,10 +305,7 @@ namespace KrosPlus
             stage.gameObject.SetActive(on);
             ui.DeckSelectionUI.gameObject.SetActive(!on);
             ui.GodCustoPreview.gameObject.SetActive(!on);
-            var preview = Preview(ui);
-            preview.gameObject.SetActive(!on);
-            // The sky keeps the last god's colour otherwise.
-            if (on) (typeof(GodPreview).GetField("m_backgroundSprite", Field).GetValue(preview) as SpriteRenderer)?.material.SetFloat("_TintFactor", 0f);
+            Preview(ui).gameObject.SetActive(!on);
         }
 
         // How the chosen deck plays, for a built-in one.

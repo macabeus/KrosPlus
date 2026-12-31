@@ -6,6 +6,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Assets.Code.Game.Datas.Customisation;
 using Assets.Code.Game.Main;
 using UnityEngine;
@@ -86,7 +87,7 @@ namespace KrosPlus
         }
     }
 
-    // The right side of the page: a dark god on a pedestal, and what will be played.
+    // The right side of the page: a dark god on a pedestal, its portrait behind it under a violet sky, and what will be played.
     class RandomStage : MonoBehaviour
     {
         const float Each = 2.2f, Fade = .35f;               // seconds
@@ -100,7 +101,16 @@ namespace KrosPlus
         static Material light;
         int next;
 
-        public static RandomStage Make(MatchmakingUI ui, Sprite glow, Text letters, IEnumerable<God> gods)
+        // What GodPreview shows behind a chosen god, in violet.
+        static readonly Color Violet = new Color(.6f, .25f, 1f), Ghost = new Color(.75f, .5f, 1f);
+        const float GhostAlpha = .95f, SkyFade = .5f;
+        readonly Dictionary<God, GameObject> portraits = new Dictionary<God, GameObject>();
+        Transform behind;                                   // where the game puts a god's portrait
+        SpriteRenderer portrait, sky;
+        Color skyBefore;
+        float skyTint;
+
+        public static RandomStage Make(MatchmakingUI ui, GodPreview preview, Sprite glow, Text letters, IEnumerable<God> gods)
         {
             var go = new GameObject("KrosPlus random stage", typeof(RectTransform)) { layer = ui.gameObject.layer };
             go.SetActive(false);
@@ -109,13 +119,29 @@ namespace KrosPlus
             var stage = go.AddComponent<RandomStage>();
             var dice = new System.Random();
             stage.gods = gods.OrderBy(_ => dice.Next()).ToList();
+            stage.BuildBehind(preview);
             stage.Build(ui, glow, letters);
             return stage;
         }
 
+        void BuildBehind(GodPreview preview)
+        {
+            const BindingFlags field = BindingFlags.Instance | BindingFlags.NonPublic;
+            sky = typeof(GodPreview).GetField("m_backgroundSprite", field).GetValue(preview) as SpriteRenderer;
+            var place = (Transform)typeof(GodPreview).GetField("m_alliedDummy", field).GetValue(preview);
+            // Beside the game's, which is off while RANDOM is chosen.
+            behind = new GameObject("KrosPlus portrait") { layer = place.gameObject.layer }.transform;
+            behind.SetParent(preview.transform, false);
+            behind.localPosition = place.localPosition;
+            behind.localRotation = place.localRotation;
+            behind.localScale = place.localScale;
+            behind.SetParent(preview.transform.parent, true);
+            behind.gameObject.SetActive(false);
+        }
+
         void Build(MatchmakingUI ui, Sprite glow, Text letters)
         {
-            RandomCell.Layer(transform, "Glow", glow, new Color(.55f, .25f, 1f, .85f), new Vector2(1090f, 1095f), false).rectTransform.anchoredPosition = new Vector2(505f, 317f);
+            RandomCell.Layer(transform, "Glow", glow, new Color(.55f, .25f, 1f, .5f), new Vector2(1090f, 1095f), false).rectTransform.anchoredPosition = new Vector2(505f, 317f);
 
             // The game's own statue, without what moves it.
             var copy = ReplayUI.Copy(ui.GodCustoPreview.gameObject, transform);
@@ -181,9 +207,44 @@ namespace KrosPlus
         // Unity stops these with the page, or when a god is chosen.
         void OnEnable()
         {
-            figure.alpha = 0f;
+            Show(0f);
+            behind.gameObject.SetActive(true);
+            skyTint = 0f;
+            if (sky != null) skyBefore = sky.material.GetColor("_GodColor");
             StartCoroutine(LoadPedestal());
             StartCoroutine(Parade());
+        }
+
+        void OnDisable()
+        {
+            if (behind != null) behind.gameObject.SetActive(false);
+            if (sky == null) return;
+            // The game does not set it again for the god that was chosen before RANDOM.
+            sky.material.SetColor("_GodColor", skyBefore);
+            sky.material.SetFloat("_TintFactor", 0f);
+        }
+
+        void LateUpdate()
+        {
+            if (sky == null) return;
+            skyTint = Mathf.Min(1f, skyTint + Time.unscaledDeltaTime / SkyFade);
+            // A god that was still loading sets its own colour when it is ready.
+            var now = sky.material.GetColor("_GodColor");
+            if (now != Violet) { skyBefore = now; sky.material.SetColor("_GodColor", Violet); }
+            sky.material.SetFloat("_TintFactor", skyTint);
+        }
+
+        void Show(float part)
+        {
+            figure.alpha = part;
+            if (portrait != null) portrait.color = new Color(Ghost.r, Ghost.g, Ghost.b, GhostAlpha * part);
+        }
+
+        void SetPortrait(GameObject prefab)
+        {
+            foreach (Transform old in behind) Destroy(old.gameObject);
+            portrait = prefab != null ? Instantiate(prefab, behind, false).GetComponentInChildren<SpriteRenderer>() : null;
+            Show(0f);
         }
 
         IEnumerator Parade()
@@ -197,12 +258,18 @@ namespace KrosPlus
                     statues[god] = statue;
                 }
                 if (statue == null) { yield return null; continue; }
+                if (!portraits.TryGetValue(god, out var prefab))
+                {
+                    yield return GameSingleton.Instance.GodUIAssetDictionnary[god].LoadDeckSelectionPreviewGod(p => prefab = p);
+                    portraits[god] = prefab;
+                }
+                SetPortrait(prefab);
                 foreach (var f in figures) { f.sprite = statue; f.SetNativeSize(); }
-                for (float t = 0f; t < Fade; t += Time.unscaledDeltaTime) { figure.alpha = t / Fade; yield return null; }
-                figure.alpha = 1f;
+                for (float t = 0f; t < Fade; t += Time.unscaledDeltaTime) { Show(t / Fade); yield return null; }
+                Show(1f);
                 yield return new WaitForSecondsRealtime(Each);
-                for (float t = 0f; t < Fade; t += Time.unscaledDeltaTime) { figure.alpha = 1f - t / Fade; yield return null; }
-                figure.alpha = 0f;
+                for (float t = 0f; t < Fade; t += Time.unscaledDeltaTime) { Show(1f - t / Fade); yield return null; }
+                Show(0f);
             }
         }
 
