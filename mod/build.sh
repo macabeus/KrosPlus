@@ -19,6 +19,6 @@ for a in mscorlib netstandard System System.Core UnityEngine UnityEngine.CoreMod
          Ankama.SpinConnection Ankama.OMG.Protocol Google.Protobuf; do
   refs="$refs -r:$M/$a.dll"
 done
-dotnet "$CSC" -nologo -nostdlib -noconfig -target:library -langversion:9 -optimize -deterministic \
+dotnet "$CSC" -nologo -nostdlib -noconfig -target:library -unsafe -langversion:9 -optimize -deterministic \
   -nowarn:CS1701,CS1702 -out:build/KrosPlus.dll -resource:../sim/judge.net,judge.net $refs src/*.cs $(find ../sim -name "*.cs") build/Version.cs
 echo "built mod/build/KrosPlus.dll $V"

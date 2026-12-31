@@ -110,11 +110,11 @@ public class SimArenaTests
     [Fact]
     public void The_opponents_deck_is_not_in_the_book()
     {
-        var other = SimDecks.Resolve("cra_top");
-        Planner Sit(string bot, bool known) => (Planner)new Contestant(bot).Sit(SimDecks.Resolve("iop"), other, known);
+        var other = SimDecks.Resolve("cra_mid");
+        Planner Sit(string bot, bool known) => (Planner)new Contestant(bot).Sit(SimDecks.Resolve("iop_forgotten"), other, known);
         Assert.Equal(Deck.BuiltIn.Count - 1, Sit("thinker", false).Book.Count);
-        Assert.DoesNotContain(Sit("thinker", false).Book, d => d.Key == "cra_top");
-        Assert.Contains(Sit("thinker", true).Book, d => d.Key == "cra_top");
+        Assert.DoesNotContain(Sit("thinker", false).Book, d => d.Key == "cra_mid");
+        Assert.Contains(Sit("thinker", true).Book, d => d.Key == "cra_mid");
         Assert.Equal(other, Assert.Single(Sit("thinker+deck", false).Book));
     }
 

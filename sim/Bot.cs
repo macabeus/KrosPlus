@@ -29,6 +29,8 @@ namespace KrosPlus.Sim
         public int Samples = 3;
         /// <summary>Starting cards that cost more are replaced.</summary>
         public int MulliganMaxCost = 4;
+        /// <summary>none, or the deck whose own starting hand it wants (StartingHand).</summary>
+        public string StartingHand = "none";
         /// <summary>A play must gain at least this.</summary>
         public double MinGain = 0.3;
         /// <summary>For how many of its best plays the bot also looks at the best card to play right after. 0: about 3 times faster.</summary>
@@ -52,6 +54,10 @@ namespace KrosPlus.Sim
         public int Ideas = 0;
         /// <summary>Planner: how much less a win is worth for each turn it takes: the reply it expects may be too kind.</summary>
         public double Sooner = 0.0;
+        /// <summary>Planner, network: the style. Where a playout ends, this much is added to the chance to win for each life it took from
+        /// the enemy Dofus (Push), took off for each its own lost (Guard), added for each card still in hand (Hoard). It counts in full
+        /// in an even match and not at all in a decided one. 0.02 shows and costs next to nothing; negative turns it around.</summary>
+        public double Push = 0, Guard = 0, Hoard = 0;
 
         static readonly Dictionary<string, string[]> choices = new Dictionary<string, string[]>
         {
@@ -68,6 +74,8 @@ namespace KrosPlus.Sim
             var f = typeof(Policy).GetFields().FirstOrDefault(x => !x.IsStatic && Snake(x.Name) == knob);
             if (f == null) throw new ArgumentException($"unknown policy knob \"{knob}\" (known: {string.Join(", ", Knobs)})");
             if (choices.TryGetValue(knob, out var ok) && !ok.Contains(value)) throw new ArgumentException($"{knob} must be one of: {string.Join(", ", ok)}");
+            if (knob == "starting_hand" && value != "none" && !Sim.StartingHand.Known.ContainsKey(value))
+                throw new ArgumentException($"{knob} must be one of: none, {string.Join(", ", Sim.StartingHand.Known.Keys)}");
             try { f.SetValue(this, Convert.ChangeType(value, f.FieldType, System.Globalization.CultureInfo.InvariantCulture)); }
             catch (FormatException) { throw new ArgumentException($"{knob} must be a number, not \"{value}\""); }
             return this;
@@ -142,7 +150,9 @@ namespace KrosPlus.Sim
             int o = 1 - p;
             var en = g.Dofus[o];
             known ??= Knowledge(g, p);
-            if (g.Winner == o) return -WIN;
+            // A lost match still tells one board from another. When every play loses, the bot then plays on like a
+            // person would, and does not pick any play at all, such as one that helps the enemy.
+            if (g.Winner == o) return -WIN + Weigh(g, p, policy, known);
             if (g.Winner == Game.DRAW) return 0.0;
             // A hidden Dofus destroyed on a look-ahead copy counts by its odds of being real.
             int knownReal = 0, hidden = 0, sure = 0, maybe = 0;
@@ -163,11 +173,19 @@ namespace KrosPlus.Sim
                 else if (maybe >= 2) win = Math.Min(1.0, each * Math.Min(1.0, Math.Max(0.0, (2 - knownReal) / (double)(hidden - 1))) * (maybe >= 3 ? 2.0 : 1.0));
                 if (win >= 1.0) return WIN;
             }
+            double points = Weigh(g, p, policy, known);
+            if (win == 0) return points;
+            double q = win + (1 - win) / (1 + Math.Exp(-points / POINTS));
+            return POINTS * Math.Log(q / (1 - q));
+        }
+
+        /// <summary>The position by its features alone, whoever won.</summary>
+        static double Weigh(Game g, int p, Policy policy, (bool Destroyed, bool Revealed)[] known)
+        {
             var f = features ??= new double[Judge.Count];
             Judge.Read(g, p, known, f);
             double v = 0.0;
             for (int i = 0; i < f.Length; i++) if (f[i] != 0) v += f[i] * JudgeWeights.Of[i] * (Judge.Attacking[i] ? policy.Aggression : 1.0);
-            if (win > 0) { double q = win + (1 - win) / (1 + Math.Exp(-v)); v = Math.Log(q / (1 - q)); }
             return POINTS * v;
         }
 
@@ -176,9 +194,12 @@ namespace KrosPlus.Sim
         public virtual List<int> Mulligan(Game g, int p)
         {
             var toss = new List<int>();
-            for (int i = 0; i < g.Players[p].Hand.Count; i++)
+            var hand = g.Players[p].Hand;
+            StartingHand.Known.TryGetValue(Policy.StartingHand, out var wanted);
+            for (int i = 0; i < hand.Count; i++)
             {
-                var d = g.Players[p].Hand[i].Def;
+                if (wanted?.Replaces(hand, i) is bool goes) { if (goes) toss.Add(i); continue; }
+                var d = hand[i].Def;
                 if (d.Hint.Mulligan != "keep" && (d.Hint.Mulligan == "toss" || d.Cost > Policy.MulliganMaxCost || d.Hint.Junk)) toss.Add(i);
             }
             return toss;

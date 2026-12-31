@@ -195,7 +195,7 @@ namespace KrosPlus.Sim.Live
             foreach (var o in seen.Objects) names[o.Object] = ObjectName(o.Owner, o.Name, o.At);
             return names;
         }
-        public static string ObjectName(int owner, string name, Cell at) => $"P{owner} {(name.EndsWith(" Prism") ? "Prism" : name.Split('#')[0].Replace(" Token", ""))} {at.Col},{at.Row}";
+        public static string ObjectName(int owner, string name, Cell at) => $"P{owner} {(name.EndsWith(" Prism") ? "Prism" : Registry.Plain(name).Replace(" Token", ""))} {at.Col},{at.Row}";
 
         // ---- messages ------------------------------------------------------------------------
 
@@ -1497,7 +1497,7 @@ namespace KrosPlus.Sim.Live
         int Taken(int p, int uid, string name, int from, int to, int? parent = null)
         {
             bool shown = from == GRAVE || to == GRAVE || p == Human;
-            return from == DECK || thieves.Contains(Registry.NameOf(causes[causes.Count - 1]?.Trading ?? 0)?.Split('#')[0] ?? "") ? CardMoved(p, uid, from + 3, to, name, shown, parent, parent != null) : CardMoved(1 - p, uid, from, to + 3, name, shown, parent, parent != null);
+            return from == DECK || thieves.Contains(Registry.Plain(Registry.NameOf(causes[causes.Count - 1]?.Trading ?? 0))) ? CardMoved(p, uid, from + 3, to, name, shown, parent, parent != null) : CardMoved(1 - p, uid, from, to + 3, name, shown, parent, parent != null);
         }
         static readonly HashSet<string> thieves = new HashSet<string> { "Bakara", "Scoundrel" };
 
@@ -1578,7 +1578,7 @@ namespace KrosPlus.Sim.Live
                     }
                     if (m.Def.Keywords.Contains("rallying") && !HasKw(m, "rallying") && own.Props.Remove(RALLYING)) Emit("PROPERTY_UNAPPLIED", ("int1", m.Uid), ("int2", RALLYING));
                 }
-                if (stacked.Contains(m.Card.Split('#')[0]) && seen.Minion(m.Uid) is SeenMinion s)
+                if (stacked.Contains(Registry.Plain(m.Card)) && seen.Minion(m.Uid) is SeenMinion s)
                     for (; s.Armor - m.Armor > 1; s.Armor--, s.Attack--)       // each time it counted is taken back
                     {
                         Emit("ARMOR_GAINED", ("int1", m.Uid), ("valueModification1", Change(s.Armor, s.Armor - 1)));

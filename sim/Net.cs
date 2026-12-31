@@ -2,13 +2,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace KrosPlus.Sim
 {
     /// <summary>
     /// The neural judge: how likely the player to move is to win an open position (NetInput), in log-odds. It learned
-    /// from who won some 150,000 matches of bot against bot; what a deck itself is worth was learned apart and left out.
+    /// from who won some 215,000 matches of bot against bot and from imagined positions played on; what a deck itself is worth was learned apart and left out.
     /// The rows share one small network; its sums, the numbers of the whole board and the cards in hand go into a second one.
     /// </summary>
     public sealed class Net
@@ -51,28 +53,44 @@ namespace KrosPlus.Sim
             return (float)(h >> 15 == 1 ? -v : v);
         }
 
-        /// <summary>A card's number. One the network never saw counts as unknown; a level it does not know, as the card.</summary>
+        /// <summary>A card's number. One the network never saw counts as unknown.</summary>
         public short Card(string name)
         {
-            if (index.TryGetValue(name, out short k)) return k;
-            int hash = name.IndexOf('#');
-            return hash > 0 && index.TryGetValue(name.Substring(0, hash), out k) ? k : (short)1;
+            return index.TryGetValue(name, out short k) ? k : (short)1;
         }
 
-        // y = max(0, x M + b); most of x is zero
-        static void Layer(float[] x, int n, float[] M, float[] b, float[] y, int m)
+        // y = max(0, x M + b); most of x is zero. Four inputs at a time, added in the same order: the same bits as one by one.
+        static unsafe void Layer(float[] x, int n, float[] M, float[] b, float[] y, int m)
         {
-            for (int j = 0; j < m; j++) y[j] = b[j];
-            int w = System.Numerics.Vector<float>.Count, whole = m - m % w;
-            for (int i = 0; i < n; i++)
+            Array.Copy(b, y, m);
+            int* at = stackalloc int[n]; int k = 0;
+            fixed (float* X = x, W = M, Y = y)
             {
-                float v = x[i]; if (v == 0) continue;
-                int k = i * m, j = 0; var vv = new System.Numerics.Vector<float>(v);
-                for (; j < whole; j += w) (new System.Numerics.Vector<float>(y, j) + vv * new System.Numerics.Vector<float>(M, k + j)).CopyTo(y, j);
-                for (; j < m; j++) y[j] += v * M[k + j];
+                for (int i = 0; i < n; i++) if (X[i] != 0) at[k++] = i;
+                int w = Vector<float>.Count, whole = m - m % w, q = 0;
+                for (; q + 4 <= k; q += 4)
+                {
+                    float* A = W + at[q] * m, B = W + at[q + 1] * m, C = W + at[q + 2] * m, D = W + at[q + 3] * m;
+                    float a = X[at[q]], bb = X[at[q + 1]], c = X[at[q + 2]], d = X[at[q + 3]];
+                    var va = new Vector<float>(a); var vb = new Vector<float>(bb); var vc = new Vector<float>(c); var vd = new Vector<float>(d);
+                    int j = 0;
+                    for (; j < whole; j += w) V(Y + j) = V(Y + j) + va * V(A + j) + vb * V(B + j) + vc * V(C + j) + vd * V(D + j);
+                    for (; j < m; j++) Y[j] = Y[j] + a * A[j] + bb * B[j] + c * C[j] + d * D[j];
+                }
+                for (; q < k; q++)
+                {
+                    float* A = W + at[q] * m; float a = X[at[q]]; var va = new Vector<float>(a); int j = 0;
+                    for (; j < whole; j += w) V(Y + j) = V(Y + j) + va * V(A + j);
+                    for (; j < m; j++) Y[j] += a * A[j];
+                }
+                int t = 0;
+                for (; t < whole; t += w) V(Y + t) = Vector.Max(V(Y + t), Vector<float>.Zero);
+                for (; t < m; t++) if (Y[t] < 0) Y[t] = 0;
             }
-            for (int j = 0; j < m; j++) if (y[j] < 0) y[j] = 0;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static unsafe ref Vector<float> V(float* p) => ref *(Vector<float>*)p;
 
         public double LogOdds(Game g, int p)
         {

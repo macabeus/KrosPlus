@@ -46,7 +46,7 @@ namespace KrosPlus
         Action fillDeckView;                     // waits for the game's row
         bool rowAsked;
 
-        public void OpenDeckView(string name, string about, IEnumerable<uint> deck)
+        public void OpenDeckView(string name, string about, IEnumerable<uint> deck, string page = null, Sim.DeckStyle style = null)
         {
             EnsureLook();
             if (!looked) return;
@@ -55,14 +55,36 @@ namespace KrosPlus
             var cards = deck.Select(Tracker.Card).Where(c => c?.CardData != null).GroupBy(c => c.CardData.Id.Value).Select(g => (g.Last(), g.Count())).ToList();
             var p = Window("Deck view", 1320, 880, CloseDeckView, out deckView).transform;
             Label(p, name.ToUpperInvariant(), 40, TextAnchor.MiddleCenter, titleColor, 0, 378, 1200, 60, title: true);
-            Label(p, about, 20, TextAnchor.MiddleCenter, Pale, 0, 332, 1200, 30);
-            Label(p, cards.Sum(c => c.Item2) + " cards", 34, TextAnchor.MiddleCenter, Bright, 0, 292, 1200, 42, title: true);
-            Btn(p, "CLOSE", 0, -385, 200, 58, CloseDeckView, 26, pink: true);
+            Label(p, about + " · " + cards.Sum(c => c.Item2) + " cards", 20, TextAnchor.MiddleCenter, Pale, 0, 336, 1200, 30);
+            var buttons = new List<(string, float, Action, bool)>();
+            if (page != null) buttons.Add(("WEBSITE", 190f, () => Application.OpenURL(page), true));
+            buttons.Add(("CLOSE", 190f, CloseDeckView, true));
+            ButtonRow(p, buttons);
             var wait = Label(p, "Loading the cards...", 26, TextAnchor.MiddleCenter, Bright, 0, 0, 900, 60);
+
+            // Two tabs under the title: both pages are made once, and only one shows.
+            GameObject list = Node("Cards", p), stats = Node("Stats", p);
+            Place(list, 0, 0, 1240, 880); Place(stats, 0, 0, 1240, 880);
+            var tabs = new List<(Text text, GameObject page)>();
+            void Show(GameObject shown)
+            {
+                HideCard();
+                foreach (var (text, of) in tabs)
+                {
+                    bool open = of == shown;
+                    of.SetActive(open);
+                    var button = text.GetComponentInParent<Button>().gameObject;
+                    (button.GetComponent<CanvasGroup>() ?? button.AddComponent<CanvasGroup>()).alpha = open ? 1f : 0.45f;
+                }
+            }
+            tabs.Add((Btn(p, "CARDS", -98, 296, 186, 46, () => Show(list), 22), list));
+            tabs.Add((Btn(p, "STATS", 98, 296, 186, 46, () => Show(stats), 22), stats));
+            Show(list);
             fillDeckView = () =>
             {
                 wait.gameObject.SetActive(false);
-                CardGrid(p, cards, (rows, card, count, x, y) => KeepName(GameRow(rows, card, count, x, y, CardRowScale, out float right), right));
+                CardGrid(list.transform, cards, (rows, card, count, x, y) => KeepName(GameRow(rows, card, count, x, y, CardRowScale, out float right), right));
+                StatsPage(stats.transform, style, cards);
             };
             if (deckCard == null && !rowAsked) StartCoroutine(LoadRow());
         }

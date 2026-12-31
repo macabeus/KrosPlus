@@ -17,7 +17,7 @@ $names = "mscorlib","netstandard","System","System.Core","UnityEngine","UnityEng
 $refs = $names | ForEach-Object { "-r:" + (Join-Path $Managed "$_.dll") }
 $src = @(Get-ChildItem src\*.cs) + @(Get-ChildItem ..\sim -Recurse -Filter *.cs) | ForEach-Object { $_.FullName }
 $src += (Resolve-Path build\Version.cs).Path
-& dotnet $csc.FullName -nologo -nostdlib -noconfig -target:library -langversion:9 -optimize -deterministic `
+& dotnet $csc.FullName -nologo -nostdlib -noconfig -target:library -unsafe -langversion:9 -optimize -deterministic `
   -nowarn:CS1701,CS1702 -out:build\KrosPlus.dll -resource:..\sim\judge.net,judge.net @refs @src
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 "built mod\build\KrosPlus.dll $version"

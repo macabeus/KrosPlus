@@ -9,7 +9,7 @@ public class SimRulesTests
     /// <summary>A match in play at player p's turn, with an empty board and 10 AP.</summary>
     static Game Ready(int p = 0, ulong seed = 3)
     {
-        var g = new Game(Cards("ecaflip_top"), Cards("iop_top"), seed);
+        var g = new Game(Cards("ecaflip_hunter"), Cards("iop_tofu"), seed);
         g.Mulligan(0, new int[0]); g.Mulligan(1, new int[0]); g.Start();
         while (g.Active != p) g.Act(GameAction.End);
         g.Players[p].Ap = 10;
@@ -36,9 +36,64 @@ public class SimRulesTests
     }
 
     [Fact]
+    public void A_style_moves_the_chances_of_a_line_the_way_it_says()
+    {
+        // The same turn weighed by a bot that likes cards in its hand and by one that does not: the same lines, but
+        // playing nothing looks better to the first.
+        double Nothing(double hoard)
+        {
+            var g = Ready();
+            g.Players[0].Ap = 3;
+            double found = -1;
+            var policy = Planner.Strong(new Policy { Hoard = hoard });
+            (policy.Think, policy.Wide) = (16, 0);
+            var bot = new Planner(policy) { OnPlan = (_, lines) => found = lines.First(l => l.Plays == "(end the turn)").Result };
+            bot.NewTurn();
+            bot.Decide(g.SeenBy(0), 0);
+            return found;
+        }
+        double plain = Nothing(0), hoards = Nothing(0.02), spends = Nothing(-0.02);
+        Assert.InRange(plain, 0.01, 0.99);
+        Assert.True(hoards > plain && plain > spends, $"{hoards} {plain} {spends}");
+    }
+
+    [Fact]
+    public void Every_built_in_deck_has_a_measured_style_with_real_cards()
+    {
+        var styles = Deck.BuiltIn.Select(d => (Deck: d, Style: DeckStyle.Of(d))).ToList();
+        Assert.All(styles, s =>
+        {
+            Assert.True(s.Style != null, s.Deck.Key + ": run krosplus sim styles");
+            Assert.InRange(s.Style.Aggression, 1, 5);
+            Assert.InRange(s.Style.Difficulty, 1, 5);
+            Assert.All(s.Style.Favourites, c => Assert.Contains(c.Card, s.Deck.Cards));
+            Assert.All(s.Style.Combos, c => { Assert.Contains(c.First, s.Deck.Cards); Assert.Contains(c.Second, s.Deck.Cards); });
+        });
+        // The five marks each stand for about a fifth of the decks.
+        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, styles.Select(s => s.Style.Aggression).Distinct().OrderBy(n => n));
+        Assert.Null(DeckStyle.Of(new Deck(null, "Iop", "mine", Cards("iop_tofu"))));
+    }
+
+    [Fact]
+    public void Full_Moon_lends_its_Boowolves_one_armor_however_many_there_are()
+    {
+        var g = Ready();                                          // recorded: match 218, turn 4
+        var wolf = Put(g, 0, "Boowolf", 3, 0);
+        var other = Put(g, 1, "Boowolf", 6, 0);
+        var moon = Put(g, 0, "Full Moon", 2, 1);
+        Assert.Equal((1, 0, 0), (g.ResistanceOf(wolf), g.ResistanceOf(moon), g.ResistanceOf(other)));
+        var second = Put(g, 0, "Full Moon", 2, 2);
+        Assert.Equal(1, g.ResistanceOf(wolf));
+        moon.Silenced = true;
+        Assert.Equal(1, g.ResistanceOf(wolf));
+        second.Silenced = true;
+        Assert.Equal(0, g.ResistanceOf(wolf));
+    }
+
+    [Fact]
     public void The_same_seed_gives_the_same_match()
     {
-        string Log(ulong seed) => Runner.Play(new Game(Cards("cra"), Cards("sram"), seed), new Bot(), new Bot(), true).LogText();
+        string Log(ulong seed) => Runner.Play(new Game(Cards("cra_aggro"), Cards("sram_combo"), seed), new Bot(), new Bot(), true).LogText();
         Assert.Equal(Log(7), Log(7));
         Assert.NotEqual(Log(7), Log(8));
     }
@@ -47,12 +102,48 @@ public class SimRulesTests
     public void Every_built_in_deck_is_one_the_game_accepts()
     {
         Assert.Equal(10, Deck.BuiltIn.Select(d => d.God).Distinct().Count());
+        Assert.Equal(Deck.BuiltIn.Count, Deck.BuiltIn.Select(d => d.Key).Distinct().Count());
+        Assert.All(Deck.BuiltIn.GroupBy(d => d.God), g => Assert.InRange(g.Count(), 1, 7));      // the game's page has seven places
+        Assert.All(Deck.BuiltIn, d => Assert.Empty(d.NotSimulated()));
+        Assert.All(Deck.BuiltIn, d => { Assert.NotEmpty(d.Author); Assert.Matches(@"^https://krosmaga\.tools/decks/view/[0-9a-f-]{36}/\d+/\d+$", d.Page); });
         foreach (var d in Deck.BuiltIn)
         {
             Assert.True(d.Problems().Count == 0, d.Key + ": " + string.Join("; ", d.Problems()));
             Assert.Contains(d.Face, d.Cards);
             Assert.All(d.Cards, c => Assert.NotNull(Registry.Trading(Registry.IdOf(c))));
         }
+    }
+
+    [Fact]
+    public void A_starting_hand_names_cards_of_its_deck()
+    {
+        foreach (var (name, hand) in StartingHand.Known)
+        {
+            var deck = Deck.Find(name);
+            Assert.NotNull(deck);
+            Assert.Equal(name, deck!.Policy.StartingHand);
+            Assert.All(hand.Only.Concat(hand.Toss).Concat(hand.WithCurve), c => Assert.Contains(c, deck.Cards));
+        }
+        Assert.Equal("none", Deck.PolicyFor("Xelor").StartingHand);              // not for other decks of the god
+        Assert.Throws<ArgumentException>(() => new Policy().Set("starting_hand", "no_such_deck"));
+    }
+
+    [Fact]
+    public void A_deck_may_choose_its_own_starting_hand()
+    {
+        var bot = new Bot(new Policy { StartingHand = "xelor_rollback" });
+        int uid = 1000;
+        List<string> Tossed(params string[] hand)
+        {
+            var g = new Game(Cards("xelor_rollback"), Cards("iop_tofu"), 1);
+            g.Players[0].Hand.Clear();
+            g.Players[0].Hand.AddRange(hand.Select(n => new Card(n, ++uid)));
+            return bot.Mulligan(g, 0).Select(i => hand[i]).ToList();
+        }
+        Assert.Equal(new[] { "Embalming" }, Tossed("Temporal Dust", "Embalming", "Stubbyob Chopper", "Desynchronization"));
+        Assert.Equal(new[] { "Desynchronization", "Hand" }, Tossed("Desynchronization", "Temporal Dust", "Hand"));
+        bot.Policy.StartingHand = "none";                                        // by cost alone
+        Assert.Equal(new[] { "Temporal Dust" }, Tossed("Temporal Dust", "Embalming", "Stubbyob Chopper"));
     }
 
     // Every card that is written in code, in matches where the rules' invariants are checked after each action.
@@ -79,7 +170,7 @@ public class SimRulesTests
     {
         var g = Ready();
         foreach (var side in g.Dofus) { Assert.Equal(5, side.Length); Assert.Equal(3, side.Count(d => d.Real)); Assert.All(side, d => Assert.Equal(5, d.Life)); }
-        var fresh = new Game(Cards("cra"), Cards("cra"), 1);
+        var fresh = new Game(Cards("cra_aggro"), Cards("cra_aggro"), 1);
         fresh.Mulligan(0, new[] { 0 }); fresh.Mulligan(1, new int[0]); fresh.Start();
         Assert.Equal((0, 1), (fresh.Players[0].Reserve, fresh.Players[1].Reserve));
         Assert.Equal((4, 4), (fresh.Players[0].Hand.Count, fresh.Players[1].Hand.Count));       // player 0 has drawn for its turn
@@ -166,17 +257,48 @@ public class SimRulesTests
     }
 
     [Fact]
+    public void Cards_that_share_a_name_are_told_apart_by_their_stars()
+    {
+        Assert.Equal(("Alibert#1", "Alibert#2", "Alibert#3"), (Registry.NameOf(395), Registry.NameOf(53), Registry.NameOf(221)));
+        Assert.Equal("Drhellzerker@314", Registry.NameOf(314));                                         // a token has no stars
+        Assert.Equal(("Drhellzerker", "Goultard@1089"), (Registry.NameOf(859), Registry.NameOf(1089)));
+        // a name alone never stands for one of several levels
+        Assert.False(Registry.Known("Alibert"));
+        Assert.Contains("Alibert#1 (3 AP 2/4), Alibert#2", Assert.Throws<KeyNotFoundException>(() => Registry.Get("Alibert")).Message);
+        Assert.False(Registry.Known("Vampyro#1"));                                                      // that character's 1 star card has another name
+        Assert.DoesNotContain(Registry.TradingCards, c => !Registry.Known(Registry.NameOf(c.Id)));
+        // every card is found again by its name, and no name holds two cards that differ
+        foreach (var same in Registry.TradingCards.Where(c => c.Rarity == "infinite" && !c.Token && c.Id != 1089).GroupBy(c => Registry.NameOf(c.Id)))
+        {
+            Assert.Contains(Registry.IdOf(same.Key), same.Select(c => c.Id));
+            Assert.Single(same.Select(c => (c.Cost, c.Attack, c.Life, c.Mp)).Distinct());
+        }
+    }
+
+    [Fact]
     public void Adamai_keeps_its_star_level()
     {
-        Assert.Equal(("Adamai#446", "Adamai#446", "Adamai", "Adamai#61"), (Registry.NameOf(446), Registry.NameOf(1387), Registry.NameOf(329), Registry.NameOf(1489)));
-        Assert.Equal((4, 6, 8), (Registry.Get("Adamai#446").Cost, Registry.Get("Adamai").Cost, Registry.Get("Adamai#61").Cost));
+        Assert.Equal(("Adamai#1", "Adamai#1", "Adamai#2", "Adamai#3"), (Registry.NameOf(446), Registry.NameOf(1387), Registry.NameOf(329), Registry.NameOf(1489)));
+        Assert.Equal((4, 6, 8), (Registry.Get("Adamai#1").Cost, Registry.Get("Adamai#2").Cost, Registry.Get("Adamai#3").Cost));
         var g = Ready();
-        Minion three = Put(g, 1, "Atcham", 6, 1), four = Put(g, 1, "Drheller", 6, 2);
+        Minion three = Put(g, 1, "Atcham#1", 6, 1), four = Put(g, 1, "Drheller", 6, 2);
         g.SetAttack(three, 3); g.SetAttack(four, 4);
-        var targets = g.TargetsFor(0, Registry.Get("Adamai#446"));
+        var targets = g.TargetsFor(0, Registry.Get("Adamai#1"));
         Assert.Contains((Target)three, targets);
         Assert.DoesNotContain((Target)four, targets);
-        Assert.Contains((Target)four, g.TargetsFor(0, Registry.Get("Adamai")));
+        Assert.Contains((Target)four, g.TargetsFor(0, Registry.Get("Adamai#2")));
+    }
+
+    [Fact]
+    public void A_minion_that_a_seed_kills_is_pushed_no_further()
+    {
+        var g = Ready();
+        var m = Put(g, 1, "Gwavah", 5, 2);
+        m.Life = 1;
+        g.PlaceObject(new Cell(6, 2), "Seed", 0);
+        g.Push(m, 3);
+        Assert.False(m.OnBoard);
+        Assert.Empty(g.InvariantProblems());
     }
 
     [Fact]
@@ -269,8 +391,8 @@ public class SimRulesTests
     public void Vampyro_and_the_dead_of_the_HORDE_make_cards_cheaper_wherever_they_are()
     {
         var g = Ready();
-        Play(g, "Vampyro", new Cell(1, 0));
-        var v = g.Minions.Single(m => m.Card == "Vampyro");
+        Play(g, "Vampyro#3", new Cell(1, 0));
+        var v = g.Minions.Single(m => m.Card == "Vampyro#3");
         Assert.All(g.Players[0].Deck, c => Assert.Equal(-1, c.CostDelta));
         Assert.Equal(-1, v.CostDelta);
         g.Destroy(Put(g, 0, "Bat", 1, 1));
@@ -280,19 +402,19 @@ public class SimRulesTests
         g.Players[0].Ap = 10;
         g.Act(GameAction.Play(g.Players[0].Hand.IndexOf(back), new Cell(1, 0)));
         Assert.Equal(3, g.Players[0].Ap);
-        Assert.Equal(-3, g.Minions.Single(m => m.Card == "Vampyro").CostDelta);
+        Assert.Equal(-3, g.Minions.Single(m => m.Card == "Vampyro#3").CostDelta);
     }
 
     [Fact]
     public void A_minion_that_crossed_the_board_goes_under_the_deck()
     {
         var g = Ready();
-        var m = Put(g, 0, "Vampyro", 8, 0);
+        var m = Put(g, 0, "Vampyro#3", 8, 0);
         m.CostDelta = -2;
         int n = g.Players[0].Deck.Count;
         g.LeaveBoard(m, toDeck: true);
         Assert.Equal(n + 1, g.Players[0].Deck.Count);
-        Assert.Equal(("Vampyro", -2), (g.Players[0].Deck[0].Name, g.Players[0].Deck[0].CostDelta));     // the next draw is the last of the list
+        Assert.Equal(("Vampyro#3", -2), (g.Players[0].Deck[0].Name, g.Players[0].Deck[0].CostDelta));     // the next draw is the last of the list
     }
 
     [Fact]
@@ -410,7 +532,7 @@ public class SimRulesTests
         int i = 0;
         foreach (var n in new[] { "Tofu", "Tofu", "Letit Bloe" }) g.Players[1].Deck[++i] = new Card(n, 900 + i);
         int bloe = g.Players[1].Deck.Count(c => c.Name == "Letit Bloe");
-        Play(g, "Count Harebourg", new Cell(1, 0), one);
+        Play(g, "Count Harebourg#1", new Cell(1, 0), one);
         Assert.DoesNotContain(g.Players[1].Deck, c => c.Name == "Tofu");
         Assert.Equal(bloe, g.Players[1].Deck.Count(c => c.Name == "Letit Bloe"));
         Assert.Equal(2, g.Players[1].Discard.Count(n => n == "Tofu"));
@@ -422,7 +544,7 @@ public class SimRulesTests
         foreach (var victim in new[] { "Belgodass", "Tofu" })
         {
             var g = Ready();
-            var nox = Put(g, 1, "Nox", 6, 1);
+            var nox = Put(g, 1, "Nox#2", 6, 1);
             Put(g, 0, victim, 2, 2);
             g.Players[1].Reserve = 6;
             g.DealDamage(nox, 20);
@@ -466,7 +588,7 @@ public class SimRulesTests
         var g = Ready();
         for (int r = 0; r < Game.ROWS; r++) g.Prisms[0][r] = g.Prisms[1][r] = true;
         g.Players[0].Reserve = 0;
-        var twice = Put(g, 0, "Count Harebourg#511", 3, 1);
+        var twice = Put(g, 0, "Count Harebourg#2", 3, 1);
         Put(g, 0, "Tofu", 1, 0);
         Assert.Equal(2, g.Players[0].Reserve);
         var off = Put(g, 1, "White Larva", 6, 1);
@@ -627,7 +749,7 @@ public class SimRulesTests
         var g = Ready();
         g.Dofus[1][2].Life = 3;
         bool real = g.Dofus[1][2].Real;
-        Play(g, "Ush#335", new Cell(1, 0), Target.Dofus(1, 2));
+        Play(g, "Ush#3", new Cell(1, 0), Target.Dofus(1, 2));
         Assert.Equal((3, real, 2), (g.Dofus[1][0].Life, g.Dofus[1][0].Real, g.Dofus[1][0].Home));
     }
 
@@ -742,7 +864,7 @@ public class SimRulesTests
             g.Players[0].Hand.Clear();
             g.AddToHand(0, glyph);
             g.Players[0].Ap = 7;
-            Put(g, 1, "Goultard", 8, 2);                     // far away
+            Put(g, 1, "Goultard#1", 8, 2);                     // far away
             with(g);
             var scored = new List<Bot.Scored>();
             new Bot { OnDecision = (_, s) => scored.AddRange(s) }.Decide(g, 0);
@@ -791,6 +913,35 @@ public class SimRulesTests
         }
     }
 
+    // Reported: about to lose whatever it did, it gave the attack of its Red Piwi to a minion of the player.
+    [Fact]
+    public void The_planner_does_not_help_the_enemy_in_a_lost_match()
+    {
+        for (ulong seed = 1; seed < 9; seed++)
+        {
+            var g = Ready(0, seed);
+            for (int r = 0; r < 5; r++)
+            {
+                var (mine, theirs) = (g.Dofus[0][r], g.Dofus[1][r]);
+                (mine.Real, mine.Revealed, mine.Destroyed, mine.Life) = (r is 0 or 1 or 3, r == 3, r > 2, new[] { 5, 1, 2, 0, 0 }[r]);
+                (theirs.Real, theirs.Revealed, theirs.Destroyed, theirs.Life) = (r is 1 or 3 or 4, r != 2, r is 0 or 2, r is 0 or 2 ? 0 : 5);
+            }
+            foreach (var (name, col, row) in new[] { ("Tormented Lily", 2, 0), ("Untamed Recruit", 7, 0), ("Bow Meow Post", 6, 1), ("Baby Puddly", 1, 2), ("Eliacube", 6, 4), ("Baby Puddly", 7, 4) }) Put(g, 1, name, col, row);
+            foreach (var pl in g.Players) pl.Hand.Clear();
+            foreach (var n in new[] { "Comen Goe", "Red Piwi" }) g.AddToHand(0, n);
+            (g.Players[0].Ap, g.Players[0].Reserve) = (10, 0);
+            var bot = new Planner(Planner.Strong(new Policy()));
+            var played = new List<string>();
+            while (bot.Decide(g.SeenBy(0), 0) is Pick pick)
+            {
+                played.Add(g.DescribeAction(pick.Action, 0));
+                if (pick.Action.Target.Kind == 'm') Assert.True(g.MinionByUid(pick.Action.Target.A).Owner == 0, $"seed {seed}: {string.Join(", ", played)}");
+                g.Act(pick.Action, pick.Choices);
+            }
+            Assert.True(played.Count >= 2, $"seed {seed}: {string.Join(", ", played)}");      // it does not give up either
+        }
+    }
+
     [Fact]
     public void A_poisoned_minion_is_judged_by_what_is_left_of_it_at_the_Dofus()
     {
@@ -807,6 +958,56 @@ public class SimRulesTests
         Assert.True(Bot.Evaluate(g, 0, new Policy()) > before);
     }
 
+    // The game lets a player aim at more than the bots try: whatever is legal must play.
+    [Fact]
+    public void Every_card_plays_on_every_target_the_game_allows()
+    {
+        Game Table()
+        {
+            var g = Ready();
+            g.Players[0].Discard.AddRange(Enumerable.Repeat("Tofu", 12));
+            Put(g, 0, "Tofu", 3, 1); Put(g, 1, "Tofu", 6, 3); Put(g, 0, "Kamasutar", 2, 4); Put(g, 1, "Goultard#1", 7, 0);
+            foreach (var side in g.Dofus) side[2].Life = 2;
+            return g;
+        }
+        var wrong = new List<string>(); int tried = 0;
+        foreach (var d in Registry.Defined.Where(d => !d.Token))
+        {
+            var table = Table();
+            var cells = d.IsMinion ? table.CellsFor(0, d) : new List<Cell> { default };
+            if (cells.Count == 0) continue;
+            var targets = table.Minions.Select(m => (Target)m).Concat(from o in new[] { 0, 1 } from r in Enumerable.Range(0, Game.ROWS) select Target.Dofus(o, r)).Append(Target.None).ToList();
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var g = Table();
+                g.Players[0].Hand.RemoveAt(0);
+                g.AddToHand(0, d.Name);
+                var target = i < table.Minions.Count ? (Target)g.Minions[i] : targets[i];
+                var play = GameAction.Play(g.Players[0].Hand.Count - 1, cells[0], target);
+                try { g.CheckPlay(0, play); } catch (IllegalPlayException) { continue; }
+                tried++;
+                try { g.Act(play); foreach (var p in g.InvariantProblems()) wrong.Add($"{d.Name} on {target.Kind}{target.A}{target.B}: {p}"); }
+                catch (Exception e) when (e is not IllegalPlayException) { wrong.Add($"{d.Name} on {target.Kind}{target.A}{target.B}: {e.GetType().Name}"); }
+            }
+        }
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+        Assert.True(tried > 1000, tried + " tried");
+    }
+
+    [Fact]
+    public void Fortifying_Word_heals_a_Dofus_or_a_minion()
+    {
+        var g = Ready();
+        g.Dofus[0][1].Life = 1;
+        Play(g, "Fortifying Word", default, Target.Dofus(0, 1));
+        Assert.Equal(3, g.Dofus[0][1].Life);
+        var m = Put(g, 0, "Kamasutar", 2, 2);
+        m.Life = 1;
+        g.Players[0].Ap = 10;
+        Play(g, "Fortifying Word", default, m);
+        Assert.Equal(3, m.Life);
+    }
+
     [Fact]
     public void The_network_tells_who_is_ahead_whichever_side_it_sees()
     {
@@ -817,7 +1018,7 @@ public class SimRulesTests
         {
             var g = Ready(p, 5);
             foreach (int r in new[] { 0, 1 }) { var d = g.Dofus[1 - winner][r]; (d.Revealed, d.Real, d.Life) = (true, true, 1); }
-            Put(g, winner, "Goultard", winner == 0 ? 4 : 5, 2);
+            Put(g, winner, "Goultard#1", winner == 0 ? 4 : 5, 2);
             return net.LogOdds(g, p);
         }
         foreach (int p in new[] { 0, 1 }) Assert.True(Ahead(p, p) > 1 && Ahead(p, 1 - p) < -1, $"player {p}: {Ahead(p, p)} ahead, {Ahead(p, 1 - p)} behind");
@@ -830,18 +1031,21 @@ public class SimRulesTests
         policy.Think = 100000;                           // minutes, if nothing stopped it
         var bot = new Planner(policy) { TurnMs = 400 };
         var g = Ready();
+        int thought = 0;
         for (int turn = 0; turn < 3; turn++)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Runner.TakeTurn(g, bot);
-            Assert.InRange(clock.ElapsedMilliseconds, 100, 15000);           // wide: other tests run at the same time
+            Assert.InRange(clock.ElapsedMilliseconds, 0, 15000);             // wide: other tests run at the same time
+            if (clock.ElapsedMilliseconds >= 100) thought++;
         }
+        Assert.InRange(thought, 2, 3);                                       // a turn with a single thing to do takes no time
     }
 
     sealed class Watched : Game
     {
         public readonly List<string> Moves = new();
-        public Watched() : base(Cards("ecaflip_top"), Cards("iop_top"), 3) { }
+        public Watched() : base(Cards("ecaflip_hunter"), Cards("iop_tofu"), 3) { }
         protected override void Advance(Minion m, int steps, string label = null) { Moves.Add(m.Card); base.Advance(m, steps, label); }
     }
 
@@ -1032,7 +1236,7 @@ public class SimRulesTests
         var p = g.Players[0];
         p.Hand.Clear();
         p.Discard.Clear();
-        foreach (var n in new[] { "Poo", "Shovel Kiss", "Tofurby" }) p.Deck.Add(new Card(n, 900000 + p.Deck.Count));
+        foreach (var n in new[] { "Poo#3", "Shovel Kiss", "Tofurby" }) p.Deck.Add(new Card(n, 900000 + p.Deck.Count));
         Play(g, "Celestial Tofu", new Cell(1, 0));
         Assert.Contains("Shovel Kiss", p.Discard);
         Assert.Contains(p.Hand, c => c.Name == "Tofurby");
@@ -1086,7 +1290,7 @@ public class SimRulesTests
         var g = Ready();
         var me = Put(g, 0, "Moumoune", 3, 1);
         g.DealDamage(me, 20);
-        Assert.Equal((3, 1, 6), g.Minions.Where(m => m.Card == "Drhellzerker#1199").Select(m => (m.Col, m.Row, m.Life)).Single());
+        Assert.Equal((3, 1, 6), g.Minions.Where(m => m.Card == "Drhellzerker@1199").Select(m => (m.Col, m.Row, m.Life)).Single());
         Assert.Contains("Moumoune", g.Players[0].Discard);
     }
 
@@ -1166,7 +1370,7 @@ public class SimRulesTests
             while (g.Active != 0) g.Act(GameAction.End);
             var foe = Put(g, 1, "Black Gobball", 5, 1);
             if (between) Put(g, 0, "Tofu", 4, 1);
-            Play(g, "Katar", new Cell(1, 1));
+            Play(g, "Katar#1", new Cell(1, 1));
             Assert.Equal(between ? 5 : 2, foe.Col);
         }
     }
@@ -1288,7 +1492,7 @@ public class SimRulesTests
             var g = Ready().Clone(seed);
             var foe = Put(g, 1, "Bat", 4, 1);
             foe.Life = 1;
-            var me = Put(g, 0, "Remington Smisse", 3, 1);
+            var me = Put(g, 0, "Remington Smisse#2", 3, 1);
             foe.Attack = 9;
             g.Fight(foe, me);
             Assert.Equal(2, g.Objects.Items().Count(o => o.Value.Name == "Bomb" && Math.Abs(o.Cell.Col - 3) + Math.Abs(o.Cell.Row - 1) == 1));

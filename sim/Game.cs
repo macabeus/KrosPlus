@@ -408,7 +408,7 @@ namespace KrosPlus.Sim
         public int HitBoost(Minion m) => m.Counters.Int("vulnerability") + AuraSum(m, Stat.Vulnerability, false);
         /// <summary>The part of it that others give for as long as they are there.</summary>
         public int LentMp(Minion m) => AuraSum(m, Stat.Mp);
-        public bool DofusGuarded(int p, int row) => !Dofus[p][row].Destroyed && (DofusInvulnerable[p] >= TurnId || Minions.Any(o => o.Owner == p && !o.Silenced && o.Card == "Grougaloragran")
+        public bool DofusGuarded(int p, int row) => !Dofus[p][row].Destroyed && (DofusInvulnerable[p] >= TurnId || Minions.Any(o => o.Owner == p && !o.Silenced && o.Card == "Grougaloragran#3")
             || Dofus[p][row].Counters.On("guard") && MinionByUid(Dofus[p][row].Counters.Int("guard")) is Minion guard && !guard.Silenced);
         public int RangeOf(Minion m) => Math.Max(1, m.Range + AuraSum(m, Stat.Range));
         public int ResistanceOf(Minion m) => m.Resistance + AuraSum(m, Stat.Resistance, false);

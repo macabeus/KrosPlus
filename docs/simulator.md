@@ -15,10 +15,10 @@ playing two hundred ladder matches.
 
 ```sh
 krosplus sim decks                                      # what can be played
-krosplus sim run match:latest --games 50                # your last deck against the 24 built-in decks
+krosplus sim run match:latest --games 50                # your last deck against the 23 built-in decks
 krosplus sim compare match:latest --swap "Persian=Nun"  # is it better with that card changed?
-krosplus sim compare iop_top --policy curse_policy=asap --vs cra,xelor   # or played another way?
-krosplus sim game iop_top --vs cra --seed 12 --decisions                 # read one match, and why
+krosplus sim compare iop_tofu --policy curse_policy=asap --vs cra_mid,xelor_rollback   # or played another way?
+krosplus sim game iop_tofu --vs cra_mid --seed 12 --decisions                 # read one match, and why
 ```
 
 `krosplus sim help` lists every command and option. Add `--json` to any of them for one JSON object on
@@ -41,23 +41,52 @@ matches against the quick bot with the same decks, and takes some 50 times longe
 `lines`, `horizon`, `scale`, `judged_by`, `wide`, `ideas`, `sooner`, `reply`). `sim game --decisions` then prints the sequences it compared and how often each won.
 
 The opponent of an offline match (`offline` in the arena) thinks the same way, but a small neural network (`sim/Net.cs`) judges the
-positions, ranks a wide list of turns before the playouts, and picks the plays inside them. It won 62.4% (60 to 65) of 1,000 matches against
-`thinker`, with the same decks and in the same time.
+positions, ranks a wide list of turns before the playouts, and picks the plays inside them. The first one won 62.4% (60 to 65) of 1,000
+matches against `thinker`, with the same decks and in the same time; the second won 54.2% (52 to 56) of
+1,600 against the first, and the present one 54.2% (51 to 57) of 800 against the second.
 
-- It learned from who won some 150,000 matches of bot against bot. In them a deck also wins because bots play it well; people may
+- It learned from who won more than 300,000 matches of bot against bot, and from positions that the bot only imagined while it chose a play,
+  with the chance to win found by playing two turns on. In those matches a deck also wins because bots play it well; people may
   not agree. So each deck's worth was learned apart and left out: the network only says how good a position is.
 - It counts everything as open, so it only ever looks at imagined matches, where the hidden cards are guesses.
 - Its weights are `sim/judge.net`. A card that it never saw counts as an unknown one until it is trained again; change
   `NetInput` or the inputs of `Judge`, and it must be trained again too.
 
 The planner decides on a whole turn at once and keeps to it. It thinks again only when the match does not look as it expected,
-for example after a drawn card or a die, so a turn of many cards gets as much thought as a short one. For a card that points at a cell it tries
+for example after a drawn card or a die, so a turn of many cards gets as much thought as a short one. It also looks once more before it
+ends the turn: action points may be left that no compared line had a use for. For a card that points at a cell it tries
 some of every sort: cells its own minions will walk over, cells nobody will, and cells an enemy will.
 A card's `Hint.Pointless` names plays that nothing would come of, such as a harmful Glyph with no enemy around it: the bot keeps the card
 while its hand has room.
+When it is all but lost (under 4%), the chances of its lines differ only by noise: it then takes the line with the best board.
 Of the same plays in another order it keeps the order that ends best, and it plays its Curses as early as it can: one may win at once
 or show a Dofus. A win counts a little less for every turn it takes (`sooner`), so it does not put off a likely one. Both judges count
 a minion with Gangreed only by the life it will have left at the Dofus ahead.
+
+**What makes it stronger, and what does not.** Each line is the bot with the change against the same bot without it:
+
+| Change | Won | Matches |
+|---|---|---|
+| twice the thinking (`think=128,beam=12,lines=24,wide=100`): used now | 55% (52 to 58) | 960 |
+| a network two thirds larger, trained on the same matches: no better, and slower | 54% (51 to 57), as the present one | 800 |
+| four times the thinking against twice: nothing clear for twice the wait | 52% (48 to 55) | 560 |
+| one more look before the turn ends (used now: no stronger, but it wastes fewer action points) | 50% (48 to 53) | 960 |
+| looking 4 turns ahead instead of 2, with the rush and combo decks | 50% (45 to 55) | 320 |
+| attacking more (`aggression=2`), with the rush and combo decks | 51% (47 to 55) | 480 |
+| a network of its own for each kind of deck (rush, midrange, control, combo) | 50% (47 to 54) | 640 |
+| a deck's combos always among the turns it compares, with the combo decks | 49% (46 to 52) | 478 |
+| cards saved until those they go with arrive | 48% (46 to 51) | 480 |
+
+**Every deck has a style.** A bot that only looks for the best chance plays all decks much alike. So a deck's policy can add a
+little to the chance of a line for each life it takes from the enemy Dofus (`push`), take a little off for each life its own
+Dofus lose (`guard`), or add for each card kept (`hoard`). The aggressive built-in decks have `push` 0.008 or 0.012, the cautious ones
+`guard` 0.015 or 0.03, and the combo decks none. It costs no strength: with their styles the decks won 51.9% (50 to 54) of 960
+matches against the same decks without. The aggressive ones took up to a third more Dofus life in their first 7 turns, and most of the
+cautious ones lost less. Twice these values is too much: 45.5% (43 to 48) of 800.
+
+**The starting hand** goes by cost, which is hard to beat. Rules of its own were tried for 20 of the built-in decks, after what Rafuu
+tells about them, in thousands of quick matches each; `sim/StartingHand.cs` keeps the two that clearly helped: Rollback Xelor with Ghouls
+(+2.3 points, 1.3 to 3.3) and Midrange Tofu Iop (+1.1, 0.2 to 1.9, in matches played after it was chosen).
 
 Use the quick bot to compare decks, and the thinking one to check a surprising result or to practise in `sim play`.
 
@@ -92,11 +121,31 @@ A bot is a base with settings (`sim policy` lists them), as `thinker:beam=10,lin
 change. `rusher` and `defender` are attackers: they play one-sidedly to find weaknesses that a fight between similar bots
 does not show. To try a change in the code, put it behind a new setting in `Policy`, and let the bot meet itself with and without.
 
+### How do the built-in decks play?
+
+```sh
+krosplus sim styles --games 506                         # every deck against every other, once with each going first
+```
+
+Both sides are played by the bot of an offline match. For each deck: how much life it takes from the enemy Dofus in its
+first 7 turns (this orders the decks from cautious to aggressive), how often it wins, how long its matches are, which
+cards damage the Dofus, which it plays whenever it draws them, and which two it plays in the same turn more often than
+chance would. The game shows this in the *STATS* tab of a deck, from `sim/DeckStyles.g.cs`. **Measure again when
+the bot, a built-in deck or its policy changes**; about 2,000 matches make the numbers steady. One process uses the processor
+badly here, so start several, each with its own seed, and add up what they write:
+
+```sh
+for k in 1 2 3 4 5 6 7 8; do krosplus sim styles --games 253 --jobs 1 --seed ${k}0000 --out part$k.json & done; wait
+krosplus sim styles part*.json --out sim/DeckStyles.g.cs
+```
+
 ### Reading the numbers
 
-- **A card with star levels has a name for each.** `Adamai` is the 6 AP one, `Adamai#446` the 4 AP one and
-  `Adamai#61` the 8 AP one (the number is a trading card id). Decks taken from a match or from the game keep
-  their levels. The table is in `sim/Cards/Levels.cs`.
+- **Cards that share a name are told apart by their stars**, as the game shows them: `Adamai#1` (4 AP), `Adamai#2` (6 AP)
+  and `Adamai#3` (8 AP). `Adamai` alone is refused, with the three to choose from; only `--swap "Adamai=..."` takes it, for
+  the one in the deck. A character whose levels have different names (`Cowardly Maskemane`, `Classy Maskemane`) needs no number.
+  Decks taken from a match or from the game keep their levels. The few cards without stars that share a name with another one, such as tokens, are
+  `Drhellzerker@314`: the number is a trading card id. The table is in `sim/Cards/Levels.cs`.
 - **Seeds are in a reserve beside the hand**, 10 at most, as in the game: `seeds` in the state of `sim play`,
   `play Seed` among its actions.
 - **The seed decides everything.** The same decks, seed and settings give the same match, on every
@@ -117,7 +166,7 @@ does not show. To try a change in the code, put it behind a new setting in `Poli
 ### How close it is to the real game
 
 `krosplus sim check` plays the matches of your own history again, one recorded play or end of turn at a time, and lists
-where the simulator ends up elsewhere than the server did. On the author's 211 matches all 16,651 steps come out
+where the simulator ends up elsewhere than the server did. On the author's 220 matches all 17,375 steps come out
 exactly as recorded. A name (`--card`) or match ids narrow it down, and `--verbose` shows each difference. Luck and
 hidden cards are taken from the recording where it shows them. This checks only cards that were played in those
 matches: every collectible card was played at least once, but some star levels never were and follow their text, and comments with
@@ -138,7 +187,7 @@ and stats alone. `run` and `compare` repeat it as a note.
 ## Playing against the bot in the terminal
 
 ```sh
-krosplus sim play new match:latest --vs cra_top --id m1
+krosplus sim play new match:latest --vs cra_mid --id m1
 krosplus sim play mulligan m1 0,2
 krosplus sim play show m1
 krosplus sim play act m1 "play Shesearch 8,2" --end
@@ -158,7 +207,8 @@ sim/Game.cs, Game.Effects.cs   the rules, and what a card's effect can call (dea
 sim/CardDef.cs                 what a card can define: its stats and one function per moment
 sim/Cards/*.cs                 the cards
 sim/CardTable.g.cs             names, ids and stats of all the game's cards, for those not in Cards/
-sim/Decks.g.cs                 the built-in decks, and how the bot plays each
+sim/Decks.Rafuu.cs             the built-in decks, by Rafuu, and how the bot plays each
+sim/DeckStyle.cs               how each of them plays, as measured (DeckStyles.g.cs, by `sim styles`)
 sim/Game.Aims.cs               what each card may be played on, by the game's own numbers
 sim/Runner.cs                  the referee, what a player may see (SeenBy), and IPlayer for a player of your own
 sim/Bot.cs                     the quick bot and its Policy
@@ -173,7 +223,7 @@ From the repository, `dotnet run --project cli -c Release -- sim ...` runs the c
 experiments the command line does not cover, call the classes from a small program or a test:
 
 ```csharp
-var game = new Game(Deck.Find("iop_top").Cards, Deck.Find("cra").Cards, seed: 7);
+var game = new Game(Deck.Find("iop_tofu").Cards, Deck.Find("cra_mid").Cards, seed: 7);
 Runner.Play(game, new Bot(new Policy { Aggression = 1.4 }), new MyPlayer(), check: true);
 Console.WriteLine(game.LogText());
 ```
@@ -208,8 +258,12 @@ file, where the mod puts it.
 
 *OFFLINE* on the Play screen, above *TRAINING*, opens a second page with the opponent's god and deck, on
 two tabs: *Built-in decks* (with the game's starter deck), where it opens, and *My decks*. *VIEW DECK*
-shows the cards of the chosen one, in the window of the match history's decks. The match is the game's own fight screen
-(`mod/src/OfflineMenu.cs`, `mod/src/Offline.cs`):
+shows the cards of the chosen one, in the window of the match history's decks, and in a second tab, *STATS*, how it
+plays (`mod/src/DeckStats.cs`): only what was measured, so your own decks have just their costs there. The chosen deck's style
+and difficulty also stand beside the button, and its name and style under the opponent's name while the match loads
+and when you point at that name. *RANDOM*, a cell among the gods, draws one of the built-in decks as the match starts;
+neither its name nor its style is shown then. The match is the game's own fight screen
+(`mod/src/OfflineMenu.cs`, `mod/src/OfflineRandom.cs`, `mod/src/Offline.cs`):
 
 - As in a [replay](how-it-works.md#replays), the game is given a connection with no socket behind it. What the
   game sends (play a card, end the turn) goes to a `LiveMatch` in a thread of its own, and the messages that
@@ -220,6 +274,8 @@ shows the cards of the chosen one, in the window of the match history's decks. T
   every event, and the tests check it.
 - The bot decides on a copy of the match (`Game.SeenBy`) where your hand and deck are blank and your hidden Dofus are
   dealt again. It does not know your cards; it guesses them from the decks of your god.
-- It is the thinking bot with the neural judge: about two seconds for most turns, four at most.
+- It is the thinking bot with the neural judge: about a second and a half for most turns on a fast computer. It aims at four at most, but a turn in which it
+  thinks again several times takes longer (6.6 seconds were seen).
 - Before a match with cards whose effect is not simulated, the game names them and asks.
-- The match's log is written to the game's `Player.log`.
+- The match's log is written to the game's `Player.log` once it ends: as you saw it, then as the bot thought. The second part
+  has its hand, how long it thought, the lines it compared with their chances, and what it could still have played when it ended a turn (`sim/Live/Diary.cs`).

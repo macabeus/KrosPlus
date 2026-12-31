@@ -113,7 +113,7 @@ public class SimLiveTests
     [Fact]
     public void A_planted_Seed_gives_the_events_of_a_real_match()
     {
-        var m = Match("sadida", "cra", 0, 5);
+        var m = Match("sadida_chafer", "cra_aggro", 0, 5);
         var g = m.Game;
         void Send(ClientCommand c) { foreach (var _ in m.Run(c)) { } }
         Send(new ClientCommand { Type = "MulliganChoiceCmd" });
@@ -139,7 +139,7 @@ public class SimLiveTests
     // The events a card of the human's gives, on a board put there before.
     static List<Dictionary<string, object>> Played(string name, int x, int y, Action<LiveGame> before)
     {
-        var m = Match("sadida", "cra", 0, 5);
+        var m = Match("sadida_chafer", "cra_aggro", 0, 5);
         var g = m.Game;
         void Send(ClientCommand c) { foreach (var _ in m.Run(c)) { } }
         Send(new ClientCommand { Type = "MulliganChoiceCmd" });
@@ -189,14 +189,14 @@ public class SimLiveTests
     [Fact]
     public void The_clients_deck_keeps_the_star_levels()
     {
-        var deck = Deck.Find("sadida").Cards.Select(Registry.IdOf).ToList();
+        var deck = Deck.Find("sadida_chafer").Cards.Select(Registry.IdOf).ToList();
         deck[0] = 446;                                                                       // the 4 AP Adamai
         for (ulong seed = 0; seed < 12; seed++)
         {
-            var m = new LiveMatch(new LiveOptions { HumanDeck = deck, BotDeck = Deck.Find("cra").Cards, Human = 0, Seed = seed });
+            var m = new LiveMatch(new LiveOptions { HumanDeck = deck, BotDeck = Deck.Find("cra_aggro").Cards, Human = 0, Seed = seed });
             var me = m.Game.Players[0];
             var card = me.Hand.Concat(me.Deck).Single(c => c.Name.StartsWith("Adamai"));
-            Assert.Equal(("Adamai#446", 4), (card.Name, m.Game.CostOf(0, card)));
+            Assert.Equal(("Adamai#1", 4), (card.Name, m.Game.CostOf(0, card)));
         }
         Assert.True(LiveMatch.PlaysInFull(446));
     }
@@ -215,7 +215,7 @@ public class SimLiveTests
     }
     static LiveMatch Started(ulong seed = 5)
     {
-        var m = Match("ecaflip_top", "iop", 0, seed);
+        var m = Match("ecaflip_hunter", "iop_forgotten", 0, seed);
         foreach (var c in new[] { "MulliganChoiceCmd", "PlayerReadyCmd" }) foreach (var _ in m.Run(new ClientCommand { Type = c })) { }
         m.Game.Players[0].Hand.Clear(); m.Game.Players[1].Hand.Clear();
         return m;
@@ -497,6 +497,27 @@ public class SimLiveTests
         Assert.True(refused.Count < 5, string.Join("; ", refused));
     }
 
+    // The log of an offline match says what the bot thought; writing it down must not change how it plays.
+    [Fact]
+    public void The_diary_tells_what_the_bot_thought_and_how_long()
+    {
+        var bot = new Planner(new Policy { Think = 8, Beam = 3, Lines = 4, Horizon = 1 });
+        var deck = Deck.Find("iop_tofu");
+        var diary = new Diary(bot);
+        var with = Runner.Play(new Game(deck.Cards, Deck.Find("cra_mid").Cards, 5), diary, new PassPlayer());
+        var without = Runner.Play(new Game(deck.Cards, Deck.Find("cra_mid").Cards, 5), new Planner(bot.Policy), new PassPlayer());
+        Assert.Equal(without.LogText(), with.LogText());
+        var lines = diary.Text().Split('\n');
+        Assert.StartsWith("policy ", lines[0]);
+        Assert.StartsWith("mulligan: ", lines[1]);
+        Assert.StartsWith("turn 1: 1 AP, reserve ", lines[2]);
+        Assert.Contains(lines, l => l.StartsWith("  thought ") && l.Contains(" playouts: ") && l.Contains("% "));
+        Assert.Contains(lines, l => l.StartsWith("  plays "));
+        Assert.Contains(lines, l => l.StartsWith("  ends with ") && l.EndsWith(" s"));
+        Assert.StartsWith("thinking per turn: median ", lines[^1]);
+        Assert.Equal(diary.Turns.Count, lines.Count(l => l.StartsWith("turn ")));
+    }
+
     /// <summary>A whole match with a quick bot in the client's seat.</summary>
     static void PlayOut(LiveMatch m, int human, Action<string> note, string what)
     {
@@ -544,10 +565,10 @@ public class SimLiveTests
     {
         var decks = new[]
         {
-            "Arachnoplasm|Badenalty|Black Gobbly|Bloodsucker Tsu Tsu|Bram Beardamon|Fleeflee|Uptown Rat|Feeled Rat|Pruned Rat|White Larva|Attraction|Blood Tie|Offended Oracle|Coney|Adamai",
+            "Arachnoplasm|Badenalty|Black Gobbly|Bloodsucker Tsu Tsu|Bram Beardamon|Fleeflee|Uptown Rat|Feeled Rat|Pruned Rat|White Larva|Attraction|Blood Tie|Offended Oracle|Coney|Adamai#2",
             "Eternal Rest|Movement|Weakening Trap|Boomerang Trap|Necro Drheller|Ghoul Taka|Ghoul|Bat|Pruned Rat|Ratou|King of the Striches|Strichon|Loony Strich|Golden Mummy|Parched",
-            "Cottonsock|Burying|Young Drheller|Eniraser|Rallying|Dogwood Soldier|Arachnoplasm|Arachnee|Count Harebourg#511|Fleeflee|Black Gobbly|Defusing|Lucky Find|Badenalty|Attraction",
-            "Alibert#395|Julith Jurgen#420|Lilotte#249|Lou#321|Phaerys#775|Remington Smisse#472|Remington Smisse#74|Remington Smisse|Ush#168|Ush#335|Ush|White Gobbly#232|Guy|Corrupted Drheller|Treacherous Heroine",
+            "Cottonsock|Burying|Young Drheller|Eniraser|Rallying|Dogwood Soldier|Arachnoplasm|Arachnee|Count Harebourg#2|Fleeflee|Black Gobbly|Defusing|Lucky Find|Badenalty|Attraction",
+            "Alibert#1|Julith Jurgen#1|Lilotte#2|Lou#1|Phaerys#1|Remington Smisse#1|Remington Smisse#3|Remington Smisse#2|Ush#2|Ush#3|Ush#1|White Gobbly@232|Guy|Corrupted Drheller|Treacherous Heroine",
         }.Select(d => d.Split('|').SelectMany(n => new[] { n, n, n }).ToList()).ToList();
         var refused = new System.Collections.Concurrent.ConcurrentBag<string>();
         var played = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
@@ -591,7 +612,7 @@ public class SimLiveTests
         var events = Played("Maine Goon", 1, 2, g => { });
         var born = events.First(e => Kind(e) == "NEW_SUMMON");
         Assert.Contains(events, e => Kind(e) == "NEW_TRIGGERABLE_CAPACITY" && Num(e, "int1") == Num(born, "int1") && Num(e, "parentId") == Num(born, "id"));
-        events = Played("Phaerys", 1, 2, g => goon = g.Summon(1, "Maine Goon", new Cell(6, 2), false).Uid);
+        events = Played("Phaerys#2", 1, 2, g => goon = g.Summon(1, "Maine Goon", new Cell(6, 2), false).Uid);
         var hush = events.First(e => Kind(e) == "FIGHT_OBJECT_SILENCED" && Num(e, "int1") == goon);
         Assert.Contains(events, e => Kind(e) == "TRIGGERABLE_CAPACITY_ENDED" && Num(e, "int1") == goon && Num(e, "parentId") == Num(hush, "id"));
     }
@@ -746,9 +767,9 @@ public class SimLiveTests
     [Fact]
     public void The_thinking_bot_plays_a_whole_match_in_the_clients_words()
     {
-        var bot = Planner.Opponent(Deck.Find("sram_top").Policy);
+        var bot = Planner.Opponent(Deck.Find("sram_counter").Policy);
         (bot.Policy.Think, bot.Policy.Beam, bot.Policy.Lines, bot.Policy.Wide) = (16, 3, 4, 12);
-        var m = Match("cra_top", "sram_top", 0, 9, bot);
+        var m = Match("cra_mid", "sram_counter", 0, 9, bot);
         var notes = new List<string>();
         m.Note = notes.Add;
         var client = new Client(0);
@@ -768,7 +789,7 @@ public class SimLiveTests
 
     static LiveMatch Ready(int human = 0)
     {
-        var m = Match("ecaflip_top", "iop", human, 5);
+        var m = Match("ecaflip_hunter", "iop_forgotten", human, 5);
         foreach (var t in new[] { "MulliganChoiceCmd", "PlayerReadyCmd" }) foreach (var _ in m.Run(new ClientCommand { Type = t })) { }
         m.Take();
         Assert.Equal(human, m.Game.Active);
@@ -800,7 +821,7 @@ public class SimLiveTests
     [Fact]
     public void The_opponent_is_named_KrosPlus_AI_and_stands_on_its_pedestal()
     {
-        var started = Match("ecaflip_top", "iop", 0, 5).Take()[0].Body;
+        var started = Match("ecaflip_hunter", "iop_forgotten", 0, 5).Take()[0].Body;
         var profile = (Json)((List<Json>)started["players"])[1]["profile"];
         Assert.Equal("KrosPlus AI", ((Json)profile["nickName"])["nickname"]);
         Assert.Contains((List<Json>)profile["custom"], c => Convert.ToInt32(c["slot"]) == 0);
@@ -809,7 +830,7 @@ public class SimLiveTests
     [Fact]
     public void A_deck_the_match_cannot_use_is_refused()
     {
-        Assert.Throws<ArgumentException>(() => new LiveMatch(new LiveOptions { HumanDeck = new List<int> { 1, 2 }, BotDeck = Deck.Find("iop").Cards }));
-        Assert.Throws<ArgumentException>(() => new LiveMatch(new LiveOptions { HumanDeck = Enumerable.Repeat(99999999, 45).ToList(), BotDeck = Deck.Find("iop").Cards }));
+        Assert.Throws<ArgumentException>(() => new LiveMatch(new LiveOptions { HumanDeck = new List<int> { 1, 2 }, BotDeck = Deck.Find("iop_forgotten").Cards }));
+        Assert.Throws<ArgumentException>(() => new LiveMatch(new LiveOptions { HumanDeck = Enumerable.Repeat(99999999, 45).ToList(), BotDeck = Deck.Find("iop_forgotten").Cards }));
     }
 }

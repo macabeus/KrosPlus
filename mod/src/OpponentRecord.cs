@@ -2,7 +2,7 @@
 // every player's career wins and losses when a match starts (the game shows them only when that
 // player sends the "%1 wins / %2 losses" quick chat). KrosPlus shows them under the opponent's
 // name on the versus screen, and when you point at their name during the match. Not for the AI,
-// whose numbers mean nothing. Earlier matches against them (MetBefore.cs) go below it.
+// whose numbers mean nothing; an offline match shows the deck and how it plays. Earlier matches against them (MetBefore.cs) go below it.
 
 using System;
 using System.Globalization;
@@ -18,6 +18,7 @@ namespace KrosPlus
         // The record and any earlier meetings, or null when there is nothing to show.
         public static string Lines(FightInfo fight)
         {
+            if (Offline.Active) return Offline.Opponent == null ? null : Offline.Opponent.Name + (Sim.DeckStyle.Of(Offline.Opponent) is Sim.DeckStyle style ? "\n" + style.Name : "");
             var record = Text(fight);
             if (record == null) return null;
             var met = MetBefore.For(fight);

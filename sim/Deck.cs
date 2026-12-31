@@ -8,28 +8,36 @@ namespace KrosPlus.Sim
     /// <summary>45 cards and how the bot plays them.</summary>
     public sealed partial class Deck
     {
-        /// <summary>For a built-in deck: iop_top, cra_high, xelor...</summary>
+        /// <summary>For a built-in deck: iop_tofu, cra_mid...</summary>
         public readonly string Key;
         public readonly string God, Name;
         /// <summary>The card whose picture stands for the deck, or null.</summary>
         public readonly string Face;
+        /// <summary>Who made a built-in deck, and its page on krosmaga.tools; or null.</summary>
+        public readonly string Author, Page;
         public readonly List<string> Cards;
         public readonly Policy Policy = new Policy();
 
         public Deck(string key, string god, string name, IEnumerable<string> cards) { Key = key; God = god; Name = name; Cards = cards.ToList(); }
 
-        Deck(string key, string god, string name, string face, string policy, string cards)
+        Deck(string key, string god, string name, string face, string author, string page, string policy, string cards)
         {
-            Key = key; God = god; Name = name; Face = face;
+            Key = key; God = god; Name = name; Face = face; Author = author; Page = "https://krosmaga.tools/decks/view/" + page;
             Cards = cards.Split('|').SelectMany(x => Enumerable.Repeat(x.Substring(2), x[0] - '0')).ToList();
             foreach (var knob in policy.Split(' ')) { var kv = knob.Split('='); if (kv.Length == 2) Policy.Set(kv[0], kv[1]); }
         }
 
         public static IReadOnlyList<Deck> BuiltIn => builtIn;
-        public static Deck Find(string key) => builtIn.FirstOrDefault(d => d.Key == key);
+        public static Deck Find(string key) => BuiltIn.FirstOrDefault(d => d.Key == key);
 
         /// <summary>How the bot plays a deck of this god that brings no policy of its own.</summary>
-        public static Policy PolicyFor(string god) => (builtIn.LastOrDefault(d => d.God == god)?.Policy ?? new Policy()).Clone();
+        public static Policy PolicyFor(string god)
+        {
+            var policy = (BuiltIn.LastOrDefault(d => d.God == god)?.Policy ?? new Policy()).Clone();
+            policy.StartingHand = "none";                // that, and the style, are for the cards of one deck
+            policy.Push = policy.Guard = policy.Hoard = 0;
+            return policy;
+        }
 
         /// <summary>What the game would refuse in this list: the size, the copies, the rarities, another god's cards.</summary>
         public List<string> Problems()

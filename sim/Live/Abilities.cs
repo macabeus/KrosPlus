@@ -10,11 +10,10 @@ namespace KrosPlus.Sim.Live
         static readonly Dictionary<int, string> known = recorded.Split(',').ToDictionary(x => int.Parse(new string(x.TakeWhile(char.IsDigit).ToArray())), x => new string(x.SkipWhile(char.IsDigit).ToArray()));
 
         /// <summary>One letter each, as in the table.</summary>
-        public static string Of(int trading, CardDef d) => known.TryGetValue(trading, out var x) || byName.TryGetValue(Plain(Registry.NameOf(trading)), out x) ? x : Guess(d);
+        public static string Of(int trading, CardDef d) => known.TryGetValue(trading, out var x) || byName.TryGetValue(Registry.Plain(Registry.NameOf(trading)), out x) ? x : Guess(d);
 
         /// <summary>Another version of a card has the same icons.</summary>
-        static readonly Dictionary<string, string> byName = known.Where(k => Registry.NameOf(k.Key) != null).GroupBy(k => Plain(Registry.NameOf(k.Key))).ToDictionary(g => g.Key, g => g.First().Value);
-        static string Plain(string name) => name?.Split('#')[0] ?? "";
+        static readonly Dictionary<string, string> byName = known.Where(k => Registry.NameOf(k.Key) != null).GroupBy(k => Registry.Plain(Registry.NameOf(k.Key))).ToDictionary(g => g.Key, g => g.First().Value);
 
         /// <summary>For a card in no recorded match: from what its effect listens to.</summary>
         public static string Guess(CardDef d)

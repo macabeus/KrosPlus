@@ -56,9 +56,9 @@ namespace KrosPlus.Sim
 
         static IEnumerable<string> Lines(string s) => s.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l != "");
 
-        /// <summary>The family tags of a card name; "Name#123" too.</summary>
+        /// <summary>The family tags of a card name; "Name#2" and "Name@123" too.</summary>
         public static IEnumerable<string> Families(string name) =>
-            familiesOf.TryGetValue(name.Split('#')[0], out var tags) ? tags : Enumerable.Empty<string>();
+            familiesOf.TryGetValue(Registry.Plain(name), out var tags) ? tags : Enumerable.Empty<string>();
 
         /// <summary>Every trading card with what stands for it when no code defines it. `Main`: the one that
         /// its name alone means.</summary>

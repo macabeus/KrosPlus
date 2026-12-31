@@ -40,6 +40,9 @@ namespace KrosPlus.Sim
         /// <summary>Called with the lines compared by playouts: their plays, how they look, how they end (0 to 1).</summary>
         public Action<Game, List<(string Plays, double Look, double Result, int Playouts)>> OnPlan;
 
+        /// <summary>Did the last thinking stop because of TurnMs?</summary>
+        public bool CutShort { get; private set; }
+
         public Planner(Policy policy = null) : base(policy) { }
 
         /// <summary>The player a policy asks for.</summary>
@@ -49,13 +52,13 @@ namespace KrosPlus.Sim
         public static Policy Strong(Policy policy)
         {
             policy = policy.Clone();
-            (policy.Think, policy.Beam, policy.Lines, policy.Horizon) = (64, 8, 16, 2);
-            (policy.JudgedBy, policy.Wide, policy.Reply, policy.Ideas, policy.Sooner) = ("network", 60, 3, 2, 0.02);
+            (policy.Think, policy.Beam, policy.Lines, policy.Horizon) = (128, 12, 24, 2);
+            (policy.JudgedBy, policy.Wide, policy.Reply, policy.Ideas, policy.Sooner) = ("network", 100, 3, 2, 0.02);
             return policy;
         }
 
         /// <summary>The opponent of an offline match: this policy, thinking as long as a person would wait. In the game's
-        /// Mono that is about two seconds for most turns; more than two threads gain nothing there, they wait for its garbage collector.</summary>
+        /// Mono that is about 1.5 seconds for most turns on an M1 Max; more than two threads gain nothing there, they wait for its garbage collector.</summary>
         public static Planner Opponent(Policy policy)
         {
             return new Planner(Strong(policy)) { Threads = Environment.ProcessorCount > 2 ? 2 : 1, TurnMs = 4000 };
@@ -77,6 +80,7 @@ namespace KrosPlus.Sim
                 if (print == Print(real)) return next;      // all went as thought: no need to think again
                 rest.Clear();
             }
+            CutShort = false;
             var clock = Stopwatch.StartNew();
             limit = TurnMs > 0 ? Math.Max(100, (TurnMs - spent) * 3 / 4) : 0;      // a drawn card or a die may make it think again
             try { return Plan(real, p, clock); } finally { spent += clock.ElapsedMilliseconds; }
@@ -107,13 +111,18 @@ namespace KrosPlus.Sim
                 PlayForward(real, p, left, done, each, clock);
                 done += each;
                 left = left.OrderByDescending(l => l.Mean).Take(Math.Max(1, (left.Count + 1) / 2)).ToList();
-                if (limit > 0 && clock.ElapsedMilliseconds > limit) break;
+                if (CutShort = limit > 0 && clock.ElapsedMilliseconds > limit) break;
             }
             OnPlan?.Invoke(real, lines.OrderByDescending(l => l.Mean).Select(l => (Tell(g, l), l.Value, l.Mean, l.N)).ToList());
-            CursesFirst(g, p, left[0]);
-            Remember(g, p, left[0]);
-            return left[0].Picks.FirstOrDefault();
+            var best = left[0];
+            // In a lost match all lines end the same, but for noise: then it plays the one that looks best.
+            if (best.Mean < LOST) best = lines.Where(l => l.Mean > best.Mean - ALIKE).OrderByDescending(l => l.Value).First();
+            CursesFirst(g, p, best);
+            Remember(g, p, best);
+            return best.Picks.FirstOrDefault();
         }
+        /// <summary>A chance to win below this is a lost match, where results this close say nothing. The network's lowest is 0.02.</summary>
+        const double LOST = 0.04, ALIKE = 0.005;
 
         /// <summary>A Curse as early as the line allows: it may show a Dofus, or win at once, and what follows can then be thought over.</summary>
         void CursesFirst(Game g, int p, Line line)
@@ -182,8 +191,9 @@ namespace KrosPlus.Sim
             for (int i = 0; i < line.Picks.Count; i++)
             {
                 sim = After(sim, p, line.Picks[i], SeedFor(g, p, 500 + i));        // as in Search: with the same draws and dice
-                if (sim == null || sim.Phase != "play" || sim.Active != p) return;
-                rest.Enqueue((Print(sim), i + 1 < line.Picks.Count ? line.Picks[i + 1] : null));
+                // After the last play it looks again, now that it knows what it drew: there may be AP left for more.
+                if (sim == null || sim.Phase != "play" || sim.Active != p || i + 1 == line.Picks.Count) return;
+                rest.Enqueue((Print(sim), line.Picks[i + 1]));
             }
         }
 
@@ -304,6 +314,7 @@ namespace KrosPlus.Sim
         /// <summary>0 (lost) to 1 (won).</summary>
         double Playout(Game g, int p, Line line)
         {
+            int took = Lost(g, 1 - p), lost = Lost(g, p);
             foreach (var pick in line.Picks)
             {
                 if (g.Phase != "play" || g.Active != p) break;
@@ -324,12 +335,19 @@ namespace KrosPlus.Sim
             int turns = 0;
             for (; g.Phase == "play" && turns < horizon; turns++) bots[g.Active].Imagined(g, g.Active);
             if (g.Phase != "play") return g.Winner == p ? 1.0 - Policy.Sooner * turns : g.Winner == Game.DRAW ? 0.5 : 0.0;
-            if (network) return 0.02 + 0.96 / (1.0 + Math.Exp(Net.BuiltIn.LogOdds(g, g.Active) * (g.Active == p ? -1 : 1)));
+            if (network)
+            {
+                double z = 0.02 + 0.96 / (1.0 + Math.Exp(Net.BuiltIn.LogOdds(g, g.Active) * (g.Active == p ? -1 : 1)));
+                double liked = Policy.Push * (Lost(g, 1 - p) - took) - Policy.Guard * (Lost(g, p) - lost) + Policy.Hoard * g.Players[p].Hand.Count;
+                return Math.Max(0.01, Math.Min(0.99, z + 4 * z * (1 - z) * liked));
+            }
             // both sides' view, so that whose turn it is does not matter much
             double v = (Evaluate(g, p, plain) - Evaluate(g, 1 - p, plain)) / 2;
             return 0.02 + 0.96 / (1.0 + Math.Exp(-v / Policy.Scale));
         }
         static readonly Policy plain = new Policy();
+        /// <summary>The life that a side's Dofus are short of.</summary>
+        static int Lost(Game g, int p) => g.Dofus[p].Sum(d => Game.DOFUS_LIFE - Math.Max(0, d.Life));
 
         // ---- what is hidden --------------------------------------------------------------------
 

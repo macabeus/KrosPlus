@@ -60,8 +60,8 @@ namespace KrosPlus.Sim.Cards
         static Dictionary<int, List<string>> byCost;
         static string RandomMinion(Game g, int cost)
         {
-            byCost ??= Registry.TradingCards.Where(c => c.IsMinion && !c.Token && !c.Foil).GroupBy(c => c.Name)
-                .Select(x => g.Def(x.Key)).GroupBy(d => d.Cost).ToDictionary(x => x.Key, x => x.Select(d => d.Name).OrderBy(n => n, StringComparer.Ordinal).ToList());
+            byCost ??= Registry.TradingCards.Where(c => c.IsMinion && !c.Token && !c.Foil).Select(c => Registry.NameOf(c.Id)).Distinct().Where(n => n.IndexOf('@') < 0)
+                .Select(n => g.Def(n)).GroupBy(d => d.Cost).ToDictionary(x => x.Key, x => x.Select(d => d.Name).OrderBy(n => n, StringComparer.Ordinal).ToList());
             return g.Rng.Choice(byCost[cost]);
         }
 
@@ -193,8 +193,8 @@ namespace KrosPlus.Sim.Cards
             });
             Card("Arty", d => { d.OnPlay = Rally(); d.OnRallied = (g, me, o) => o.EnteredTurn = Math.Min(o.EnteredTurn, g.TurnId - 1); });
             Play("Asprogik Fousand", "minion", (g, c) => { int a = c.Target.Attack; g.SetAttack(c.Target, c.Minion.Attack); g.SetAttack(c.Minion, a); });
-            Card("Atcham", d => d.ModifyDamage = (g, me, m, n, s) => m == me && s.Minion == null ? 0 : n);
-            foreach (int id in new[] { 239, 268 }) Card("Atcham#" + id, d => d.ModifyDamage = (g, me, m, n, s) => m == me && s.Minion == null ? 0 : n);
+            Card("Atcham#1", d => d.ModifyDamage = (g, me, m, n, s) => m == me && s.Minion == null ? 0 : n);
+            foreach (var name in new[] { "Atcham#2", "Atcham#3" }) Card(name, d => d.ModifyDamage = (g, me, m, n, s) => m == me && s.Minion == null ? 0 : n);
             Card("Baby Sadlygrove", d => d.OnPlay = (g, c) => { foreach (var m in Others(g, c.Minion)) if (!g.HasTag(m, "tofu_brotherhood")) g.Stun(m); });
             Card("Badskin", d => { d.Range = 2; d.OnEndOfTurn = (g, me) => g.RemovePrism(1 - me.Owner, me.Row, me.Owner); });
             Card("Boney Tiwabbit", d => d.OnPlay = (g, c) => { if (g.CountTag(c.Player, "cawotte") > 0) g.Charge(c.Minion, 1); });
@@ -246,8 +246,9 @@ namespace KrosPlus.Sim.Cards
             });
             Card("Full Moon", d =>
             {
-                d.Aura = Leader("mulou", 1);
-                d.ModifyDamage = (g, me, m, n, s) => m.Owner == me.Owner && g.HasTag(m, "mulou") ? n - 1 : n;
+                // Its armor does not add up, however many there are.
+                d.Aura = (g, me, o) => o == me || o.Owner != me.Owner || !g.HasTag(o, "mulou") ? null
+                    : new Bonus { Attack = 1, Resistance = g.Minions.First(m => m.Card == me.Card && m.Owner == me.Owner && !m.Silenced && m != o) == me ? 1 : 0 };
             });
             Play("Fumfamfim", "ally", (g, c) => g.Swap(c.Minion, c.Target));
             Card("Grufon", d => d.OnPlay = (g, c) => { if (g.FlipCoin(c.Player, c.Minion)) for (int r = 0; r < Game.ROWS; r++) g.RevealDofus(1 - c.Player, r); });
@@ -274,13 +275,13 @@ namespace KrosPlus.Sim.Cards
             });
             Card("Lagertha", d => d.OnEndOfTurn = (g, me) => { if (Mine(g, me.Owner).Any(Hurt)) g.Buff(me, 1, 1); });
             Card("Lethal Trap", d => { d.Hint.NeedsRoom = true; d.OnPlay = (g, c) => g.Make(1 - c.Player, "Activated Lethal Trap"); });
-            foreach (var (name, hits) in new[] { ("Little Ogrest", 3), ("Little Ogrest#917", 2), ("Little Ogrest#972", 4) })
+            foreach (var (name, hits) in new[] { ("Little Ogrest#2", 3), ("Little Ogrest#1", 2), ("Little Ogrest#3", 4) })
                 Card(name, d => d.OnAfterWalk = (g, me) => g.DealDamageMany(Beside(g, me).Where(m => m.Owner != me.Owner), hits, me));
             Card("Martingale", d => d.OnPlay = (g, c) => Shuffle(g, c.Player, 0));
             Play("Nidas's Hand", "minion", (g, c) => { var at = c.Target.Cell; g.Transmute(c.Target, () => g.PlaceObject(at, "Loot", c.Player), "Nidas's Hand"); });
             Card("Noximilian the Clockmaker", d => d.OnDeath = (g, me, s) => g.GainReserve(me.Owner, 2));
             Card("Offended Oracle", d => d.OnPlay = (g, c) => { foreach (var m in Mine(g, c.Player).Where(Hurt)) g.Buff(m, m.Def.God == "Sacrieur" ? 1 : 0, 1); });
-            Card("Otomai", d =>
+            Card("Otomai#3", d =>
             {
                 d.OnPlay = Rally();
                 d.OnDeath = (g, me, s) => { foreach (var m in g.Minions.ToList()) if (m.Alive) g.Transform(m, RandomMinion(g, 5), source: me); };
@@ -319,13 +320,13 @@ namespace KrosPlus.Sim.Cards
             // not in any recorded match: written from the card alone
 
             // other levels
-            Card("Goultard#425", d => d.OnDeath = (g, me, s) => g.Summon(me.Owner, "Dark Vlad", me.Cell));
-            foreach (int id in new[] { 289, 369 }) Card("Katar#" + id, d => d.OnStartOfTurn = (g, me) => Attract(g, me));
-            Card("Otomai#426", d => { d.OnPlay = Rally(); d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Transform(me, RandomMinion(g, 6)); }; });
-            Card("Otomai#457", d => { d.OnPlay = Rally(); d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Transform(me, RandomMinion(g, 4)); }; });
-            Card("Joris#288", d => d.Aura = (g, me, o) => o != me && o.Owner == me.Owner ? new Bonus { Keywords = new[] { "untargetable" } } : null);
-            Card("Grougaloragran#135", d => d.OnDamage = (g, me, n, s) => { if (me.Alive && me.Life <= 2) g.ReturnToHand(me); });
-            Card("Grougaloragran#157", d => d.OnStartOfTurn = (g, me) => { for (int r = 0; r < Game.ROWS; r++) g.HealDofus(me.Owner, r, 1); });
+            Card("Goultard#2", d => d.OnDeath = (g, me, s) => g.Summon(me.Owner, "Dark Vlad", me.Cell));
+            foreach (var name in new[] { "Katar#2", "Katar#3" }) Card(name, d => d.OnStartOfTurn = (g, me) => Attract(g, me));
+            Card("Otomai#2", d => { d.OnPlay = Rally(); d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Transform(me, RandomMinion(g, 6)); }; });
+            Card("Otomai#1", d => { d.OnPlay = Rally(); d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Transform(me, RandomMinion(g, 4)); }; });
+            Card("Joris#1", d => d.Aura = (g, me, o) => o != me && o.Owner == me.Owner ? new Bonus { Keywords = new[] { "untargetable" } } : null);
+            Card("Grougaloragran#2", d => d.OnDamage = (g, me, n, s) => { if (me.Alive && me.Life <= 2) g.ReturnToHand(me); });
+            Card("Grougaloragran#1", d => d.OnStartOfTurn = (g, me) => { for (int r = 0; r < Game.ROWS; r++) g.HealDofus(me.Owner, r, 1); });
 
             // spells
             Play("Hook", "enemy", (g, c) => g.DealDamage(c.Target, 3, "Hook"));
@@ -346,7 +347,11 @@ namespace KrosPlus.Sim.Cards
             Play("Blanquette", "minion", (g, c) => g.Heal(c.Target, 99));
             Play("Healing Potion", "minion", (g, c) => g.Heal(c.Target, 5));
             Play("Healing Word", "minion", (g, c) => g.Heal(c.Target, 6));
-            Play("Fortifying Word", "ally_dofus", (g, c) => g.HealDofus(c.TargetDofus.Owner, c.TargetDofus.Row, 2));
+            Card("Fortifying Word", d =>                 // a minion or a Dofus
+            {
+                d.TargetsFrom = (g, p) => Enumerable.Range(0, Game.ROWS).Where(r => !g.Dofus[p][r].Destroyed).Select(r => Target.Dofus(p, r)).Concat(g.Minions.Select(m => (Target)m)).ToList();
+                d.OnPlay = (g, c) => { if (c.Target != null) g.Heal(c.Target, 2); else if (!c.TargetDofus.IsNone) g.HealDofus(c.TargetDofus.Owner, c.TargetDofus.Row, 2); };
+            });
             Play("Bled Dry", null, (g, c) => { foreach (var m in g.Minions.ToList()) if (m.Life > 1) g.SetLife(m, 1); });
             Play("Blood Bath", "minion", (g, c) => { int n = g.Minions.Count(Hurt); if (n == 0) return; g.DealDamage(c.Target, n, "Blood Bath"); g.Charge(c.Target, n); });
             Play("Blood Punch", "minion", (g, c) => g.Buff(c.Target, attack: c.Target.Life));
@@ -468,7 +473,7 @@ namespace KrosPlus.Sim.Cards
             Lay("Weakening Trap", (g, m) => g.SetAttack(m, 1));
             Lay("Boomerang Trap", (g, m) => { g.DealDamage(m, 2, "Boomerang Trap"); if (g.Players[1 - m.Owner].Discard.Count >= 3) g.Give(1 - m.Owner, "Boomerang Trap"); });
             Lay("Tricky Trap", (g, m) => { if (g.Players[1 - m.Owner].Discard.Count >= 3) g.DealDamage(m, 3, "Tricky Trap"); });
-            Lay("Lethal Trap#252", (g, m) => { if (g.Players[1 - m.Owner].Discard.Count >= 10) g.Destroy(m, "Lethal Trap"); });
+            Lay("Lethal Trap@252", (g, m) => { if (g.Players[1 - m.Owner].Discard.Count >= 10) g.Destroy(m, "Lethal Trap"); });
             Play("Xelor's Sandglass", null, (g, c) => { var pl = g.Players[c.Player]; int n = pl.Reserve; pl.Reserve = 0; g.GainAp(c.Player, n); g.Told(); g.GainAp(c.Player, n); });       // recorded: twice the reserve, one after the other
             Play("Xelorium", null, (g, c) => { int n = g.Players[1 - c.Player].Reserve; g.Players[1 - c.Player].Reserve = 0; g.GainReserve(c.Player, n); });
             Play("Bluff", "ally_dofus", (g, c) =>
@@ -559,7 +564,7 @@ namespace KrosPlus.Sim.Cards
             Card("Shin Larva", d => d.OnAllyEnter = (g, me, o, how) => { if (o != me && g.HasTag(o, "larva")) { g.Buff(o, 1); g.Charge(o, g.MpOf(o)); } });
             Card("Ancestral Blibli", d => d.OnStartOfTurn = (g, me) => ChargeAll(g, me.Owner, Mine(g, me.Owner, null, me), 2));
             Card("Hairy Princess", d => d.OnKill = (g, me, v) => ChargeAll(g, me.Owner, Mine(g, me.Owner, null, me), 1));
-            Card("Goultard", d => d.OnKill = (g, me, v) => { if (me.Alive) g.Charge(me, g.MpOf(me)); });
+            Card("Goultard#1", d => d.OnKill = (g, me, v) => { if (me.Alive) g.Charge(me, g.MpOf(me)); });
             Card("Tsu Tsu Tsar", d => d.OnKill = (g, me, v) => g.Buff(me, 2, 2));
             Card("Boowerewolf", d => d.OnKill = (g, me, v) => g.Heal(me, 2));
             Card("Alpha Boowolf", d => d.OnKill = (g, me, v) => { if (me.Alive) g.Transform(me, "Boowerewolf"); });
@@ -622,7 +627,7 @@ namespace KrosPlus.Sim.Cards
             Card("Gary Boole", d => d.OnPlay = (g, c) => g.SummonAll(c.Player, "Mummy", new[] { -1, 1 }.Select(r => new Cell(c.Minion.Col, c.Minion.Row + r))));
             Card("Gwandpa Wabbit", d => { d.Puts = true; d.TargetsFrom = (g, p) => Target.List(g.SummonCells(p, true)); d.OnPlay = (g, c) => g.Summon(c.Player, "Cawwot", !c.TargetCell.IsNone && !g.Grid.Has(c.TargetCell) ? c.TargetCell : g.RandomSummonCell(c.Player, true)); });
             Card("Greedoblop", d => d.OnPlay = (g, c) => { if (Ahead(g, c.Minion) is Minion m && g.AttackOf(m) <= 2) g.Destroy(m, c.Minion); });
-            Card("Katar", d => d.OnPlay = (g, c) =>
+            Card("Katar#1", d => d.OnPlay = (g, c) =>
             {
                 Attract(g, c.Minion);
                 g.Charge(c.Minion, g.MpOf(c.Minion));
@@ -688,7 +693,7 @@ namespace KrosPlus.Sim.Cards
 
             Card("Mandhal", d => d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Buff(me, 3); });
             Card("Ghoul Ash", d => d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Destroy(me); });
-            Card("Moumoune", d => d.OnDamage = (g, me, n, s) => g.TransformEvenDead(me, "Drhellzerker#1199"));
+            Card("Moumoune", d => d.OnDamage = (g, me, n, s) => g.TransformEvenDead(me, "Drhellzerker@1199"));
             Card("Prespic", d => d.OnDamage = (g, me, n, s) => g.DealDamageMany(Beside(g, me), 1, me));
             Card("Polter", d => d.OnDamage = (g, me, n, s) => { if (s.Minion == null || !s.Minion.Alive) return; g.TurnInto(s.Minion, "Bush", me.Owner, me); });
             Card("Tsu Tsu Mikaze", d => d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Make(me.Owner, "Tsu Tsu Mikaze"); });

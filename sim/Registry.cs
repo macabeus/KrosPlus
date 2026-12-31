@@ -19,7 +19,8 @@ namespace KrosPlus.Sim
     /// Every card by name. A card is defined in code in Cards/*.cs; any other card of the game is played
     /// as a plain minion, or as a spell that does nothing (CardDef.Fallback).
     ///
-    /// "Name#123" is the trading card 123 when several share a name.
+    /// Cards that share a name and have stars are "Name#1" to "Name#3", by the stars on them: the name alone is none
+    /// of them. "Name@123" is the trading card 123 (Cards/Levels.cs).
     /// </summary>
     public static class Registry
     {
@@ -29,8 +30,8 @@ namespace KrosPlus.Sim
         static readonly Dictionary<string, CardDef> plain = new Dictionary<string, CardDef>();
         static readonly Dictionary<int, TradingCard> trading = new Dictionary<int, TradingCard>();
         static readonly Dictionary<string, int> ids = new Dictionary<string, int>();
-        static readonly Dictionary<int, string> levels = new Dictionary<int, string>();                 // trading card -> "Name" or "Name#id"
-        static readonly Dictionary<string, HashSet<int>> bare = new Dictionary<string, HashSet<int>>();  // the trading cards of a bare name
+        static readonly Dictionary<int, string> levels = new Dictionary<int, string>();                  // trading card -> "Name#stars", "Name@id" or, for the usual one of these, "Name"
+        static readonly Dictionary<string, List<int>> printings = new Dictionary<string, List<int>>();   // and back
         public static readonly List<CardSet> Sets = new List<CardSet>();
 
         /// <summary>Other files of cards, added before the first match (tests, experiments). A later one
@@ -53,32 +54,30 @@ namespace KrosPlus.Sim
         static void Load()
         {
             if (defs != null) return;
+            foreach (var (name, of) in Cards.Levels.Names())
+            {
+                printings[name] = of;
+                foreach (int id in of) levels[id] = name;
+            }
             foreach (var (card, fallback, main) in CardTable.Read())
             {
                 trading[card.Id] = card;
-                plain["#" + card.Id] = fallback;
-                if (main) plain[card.Name] = fallback;
+                plain["@" + card.Id] = fallback;
+                if (main && !levels.ContainsKey(card.Id)) plain[card.Name] = fallback;
             }
+            var starred = new HashSet<string>(printings.Keys.Where(n => n.IndexOf('#') >= 0).Select(Plain));
+            foreach (var c in trading.Values) if (starred.Contains(c.Name) && !levels.ContainsKey(c.Id)) levels[c.Id] = c.Name + "@" + c.Id;   // an old card without stars
+            foreach (var p in printings) plain[p.Key] = plain["@" + p.Value[0]];
             var usual = new HashSet<int>(CardTable.Read().Where(c => c.Main).Select(c => c.Card.Id));
             var all = new Dictionary<string, CardDef>();
             foreach (var set in CardLibrary.All()) Take(set, all);
-            Take(Cards.Rest.Set(n => plain[n.IndexOf('#') < 0 ? n : n.Substring(n.IndexOf('#'))]), all);
-            Take(Cards.Levels.Set(n => all[n], id => trading[id]), all);
-            foreach (var line in Cards.Levels.Table.Split('\n').Select(l => l.Trim()).Where(l => l != ""))
-            {
-                var parts = line.Split('|');
-                foreach (var level in parts.Skip(1))
-                {
-                    var of = level.TrimStart('*').Split(' ').Select(int.Parse).ToList();
-                    if (level[0] == '*') bare[parts[0]] = of.ToHashSet();
-                    foreach (int id in of) levels[id] = level[0] == '*' ? parts[0] : parts[0] + "#" + of[0];
-                }
-            }
+            Take(Cards.Rest.Set(n => plain[n]), all);
+            Take(Cards.Levels.Set(n => all[n], n => trading[printings[n][0]]), all);
             foreach (var card in trading.Values.OrderBy(t => t.Usual).ThenBy(t => usual.Contains(t.Id)).ThenByDescending(t => t.Id))   // the last word is the usual printing's
             {
                 var name = levels.TryGetValue(card.Id, out var level) ? level : card.Name;
                 if (all.TryGetValue(name, out var d) && d.IsMinion == card.IsMinion) (d.Aim, d.Aim2) = CardTable.Aims(card.Id);
-                (plain["#" + card.Id].Aim, plain["#" + card.Id].Aim2) = CardTable.Aims(card.Id);
+                (plain["@" + card.Id].Aim, plain["@" + card.Id].Aim2) = CardTable.Aims(card.Id);
             }
         }
 
@@ -91,9 +90,9 @@ namespace KrosPlus.Sim
             {
                 Load();
                 if (defs.TryGetValue(name, out found)) return found;
-                int hash = name.IndexOf('#');
-                if (!(hash >= 0 && plain.TryGetValue(name.Substring(hash), out found)) && !plain.TryGetValue(hash < 0 ? name : name.Substring(0, hash), out found))
-                    throw new KeyNotFoundException("unknown card: " + name);
+                int at = name.IndexOf('@');
+                if (!plain.TryGetValue(name, out found) && !(at >= 0 && plain.TryGetValue(name.Substring(at), out found)))
+                    throw new KeyNotFoundException(StarsOf(name) is string which ? which : "unknown card: " + name);
                 var c = new CardDefCopy(found, name).Def;
                 defs = new Dictionary<string, CardDef>(defs) { [name] = c };
                 return c;
@@ -111,6 +110,22 @@ namespace KrosPlus.Sim
             }
         }
 
+        /// <summary>The name printed on the card, without stars or id.</summary>
+        public static string Plain(string name) { if (name == null) return ""; int i = name.IndexOfAny(marks); return i < 0 ? name : name.Substring(0, i); }
+        static readonly char[] marks = { '#', '@' };
+
+        /// <summary>For a name that several cards with stars share: how to tell them apart. Else null.</summary>
+        public static string StarsOf(string name)
+        {
+            lock (gate)
+            {
+                Load();
+                var of = printings.Where(p => p.Key.IndexOf('#') >= 0 && string.Equals(Plain(p.Key), name, StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Key, StringComparer.Ordinal)
+                    .Select(p => $"{p.Key} ({trading[p.Value[0]].Cost} AP {trading[p.Value[0]].Attack}/{trading[p.Value[0]].Life})").ToList();
+                return of.Count == 0 ? null : $"several cards are called {Plain(name)}; the number is the stars on it: {string.Join(", ", of)}";
+            }
+        }
+
         public static bool Known(string name) { try { Get(name); return true; } catch (KeyNotFoundException) { return false; } }
         public static ObjectEnter Object(string name) => objects.TryGetValue(name, out var o) ? o : null;
 
@@ -121,7 +136,7 @@ namespace KrosPlus.Sim
         public static IEnumerable<TradingCard> TradingCards { get { lock (gate) { Load(); return trading.Values; } } }
         public static TradingCard Trading(int id) { lock (gate) { Load(); return trading.TryGetValue(id, out var c) ? c : null; } }
 
-        /// <summary>The simulator's name of a trading card, its star level included: "Adamai#446". Null when there is none.</summary>
+        /// <summary>The simulator's name of a trading card, its star level included: "Adamai#1". Null when there is none.</summary>
         public static string NameOf(int id) { lock (gate) { Load(); return levels.TryGetValue(id, out var n) ? n : trading.TryGetValue(id, out var c) ? c.Name : null; } }
 
         /// <summary>The trading card that best matches a card of the simulator.</summary>
@@ -131,12 +146,10 @@ namespace KrosPlus.Sim
             {
                 Load();
                 if (ids.TryGetValue(name, out int id)) return id;
-                string real = name;
-                int hash = real.IndexOf('#');
-                if (hash >= 0 && int.TryParse(real.Substring(hash + 1), out int forced) && trading.ContainsKey(forced)) return ids[name] = forced;
-                string b = hash < 0 ? real : real.Substring(0, hash);
+                int at = name.IndexOf('@');
+                if (at >= 0 && int.TryParse(name.Substring(at + 1), out int forced) && trading.ContainsKey(forced)) return ids[name] = forced;
                 var d = Get(name);
-                var best = trading.Values.Where(c => c.Name == b && (hash >= 0 || !bare.TryGetValue(b, out var of) || of.Contains(c.Id))).OrderBy(c => c.Cost != d.Cost)
+                var best = (printings.TryGetValue(name, out var of) ? of.Select(i => trading[i]) : trading.Values.Where(c => c.Name == name)).OrderBy(c => c.Cost != d.Cost)
                     .ThenBy(c => d.IsMinion && (c.Attack != d.Attack || c.Life != d.Life || c.Mp != d.Mp)).ThenBy(c => !c.Usual).ThenBy(c => c.Foil).ThenBy(c => c.Id).FirstOrDefault();
                 if (best == null) throw new KeyNotFoundException("no trading card named " + name);
                 return ids[name] = best.Id;

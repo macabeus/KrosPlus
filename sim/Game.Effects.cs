@@ -379,7 +379,7 @@ namespace KrosPlus.Sim
         {
             if (!m.Alive || m.Def.Keywords.Contains("wall") || Rooted(m)) return;
             bool moved = false;
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < n && m.Alive; i++)          // a Seed on the way may kill it
             {
                 int to = m.Col - Direction(m.Owner);
                 if (to < 1 || to > 8 || Grid.Has(to, m.Row)) break;

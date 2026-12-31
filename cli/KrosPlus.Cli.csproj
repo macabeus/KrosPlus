@@ -6,6 +6,7 @@
     <RootNamespace>KrosPlus.Cli</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Version>0.6.0</Version>
     <!-- krosplus sim makes much garbage on many threads. -->
