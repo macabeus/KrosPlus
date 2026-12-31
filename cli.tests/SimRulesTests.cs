@@ -913,6 +913,35 @@ public class SimRulesTests
         }
     }
 
+    // Reported: about to lose whatever it did, it gave the attack of its Red Piwi to a minion of the player.
+    [Fact]
+    public void The_planner_does_not_help_the_enemy_in_a_lost_match()
+    {
+        for (ulong seed = 1; seed < 9; seed++)
+        {
+            var g = Ready(0, seed);
+            for (int r = 0; r < 5; r++)
+            {
+                var (mine, theirs) = (g.Dofus[0][r], g.Dofus[1][r]);
+                (mine.Real, mine.Revealed, mine.Destroyed, mine.Life) = (r is 0 or 1 or 3, r == 3, r > 2, new[] { 5, 1, 2, 0, 0 }[r]);
+                (theirs.Real, theirs.Revealed, theirs.Destroyed, theirs.Life) = (r is 1 or 3 or 4, r != 2, r is 0 or 2, r is 0 or 2 ? 0 : 5);
+            }
+            foreach (var (name, col, row) in new[] { ("Tormented Lily", 2, 0), ("Untamed Recruit", 7, 0), ("Bow Meow Post", 6, 1), ("Baby Puddly", 1, 2), ("Eliacube", 6, 4), ("Baby Puddly", 7, 4) }) Put(g, 1, name, col, row);
+            foreach (var pl in g.Players) pl.Hand.Clear();
+            foreach (var n in new[] { "Comen Goe", "Red Piwi" }) g.AddToHand(0, n);
+            (g.Players[0].Ap, g.Players[0].Reserve) = (10, 0);
+            var bot = new Planner(Planner.Strong(new Policy()));
+            var played = new List<string>();
+            while (bot.Decide(g.SeenBy(0), 0) is Pick pick)
+            {
+                played.Add(g.DescribeAction(pick.Action, 0));
+                if (pick.Action.Target.Kind == 'm') Assert.True(g.MinionByUid(pick.Action.Target.A).Owner == 0, $"seed {seed}: {string.Join(", ", played)}");
+                g.Act(pick.Action, pick.Choices);
+            }
+            Assert.True(played.Count >= 2, $"seed {seed}: {string.Join(", ", played)}");      // it does not give up either
+        }
+    }
+
     [Fact]
     public void A_poisoned_minion_is_judged_by_what_is_left_of_it_at_the_Dofus()
     {

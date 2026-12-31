@@ -114,10 +114,15 @@ namespace KrosPlus.Sim
                 if (CutShort = limit > 0 && clock.ElapsedMilliseconds > limit) break;
             }
             OnPlan?.Invoke(real, lines.OrderByDescending(l => l.Mean).Select(l => (Tell(g, l), l.Value, l.Mean, l.N)).ToList());
-            CursesFirst(g, p, left[0]);
-            Remember(g, p, left[0]);
-            return left[0].Picks.FirstOrDefault();
+            var best = left[0];
+            // In a lost match all lines end the same, but for noise: then it plays the one that looks best.
+            if (best.Mean < LOST) best = lines.Where(l => l.Mean > best.Mean - ALIKE).OrderByDescending(l => l.Value).First();
+            CursesFirst(g, p, best);
+            Remember(g, p, best);
+            return best.Picks.FirstOrDefault();
         }
+        /// <summary>A chance to win below this is a lost match, where results this close say nothing. The network's lowest is 0.02.</summary>
+        const double LOST = 0.04, ALIKE = 0.005;
 
         /// <summary>A Curse as early as the line allows: it may show a Dofus, or win at once, and what follows can then be thought over.</summary>
         void CursesFirst(Game g, int p, Line line)

@@ -150,7 +150,9 @@ namespace KrosPlus.Sim
             int o = 1 - p;
             var en = g.Dofus[o];
             known ??= Knowledge(g, p);
-            if (g.Winner == o) return -WIN;
+            // A lost match still tells one board from another. When every play loses, the bot then plays on like a
+            // person would, and does not pick any play at all, such as one that helps the enemy.
+            if (g.Winner == o) return -WIN + Weigh(g, p, policy, known);
             if (g.Winner == Game.DRAW) return 0.0;
             // A hidden Dofus destroyed on a look-ahead copy counts by its odds of being real.
             int knownReal = 0, hidden = 0, sure = 0, maybe = 0;
@@ -171,11 +173,19 @@ namespace KrosPlus.Sim
                 else if (maybe >= 2) win = Math.Min(1.0, each * Math.Min(1.0, Math.Max(0.0, (2 - knownReal) / (double)(hidden - 1))) * (maybe >= 3 ? 2.0 : 1.0));
                 if (win >= 1.0) return WIN;
             }
+            double points = Weigh(g, p, policy, known);
+            if (win == 0) return points;
+            double q = win + (1 - win) / (1 + Math.Exp(-points / POINTS));
+            return POINTS * Math.Log(q / (1 - q));
+        }
+
+        /// <summary>The position by its features alone, whoever won.</summary>
+        static double Weigh(Game g, int p, Policy policy, (bool Destroyed, bool Revealed)[] known)
+        {
             var f = features ??= new double[Judge.Count];
             Judge.Read(g, p, known, f);
             double v = 0.0;
             for (int i = 0; i < f.Length; i++) if (f[i] != 0) v += f[i] * JudgeWeights.Of[i] * (Judge.Attacking[i] ? policy.Aggression : 1.0);
-            if (win > 0) { double q = win + (1 - win) / (1 + Math.Exp(-v)); v = Math.Log(q / (1 - q)); }
             return POINTS * v;
         }
 
