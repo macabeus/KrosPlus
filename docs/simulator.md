@@ -241,4 +241,5 @@ shows the cards of the chosen one, in the window of the match history's decks. T
   dealt again. It does not know your cards; it guesses them from the decks of your god.
 - It is the thinking bot with the neural judge: about a second and a half for most turns on a fast computer, four at most.
 - Before a match with cards whose effect is not simulated, the game names them and asks.
-- The match's log is written to the game's `Player.log`.
+- The match's log is written to the game's `Player.log` once it ends: as you saw it, then as the bot thought. The second part
+  has its hand, how long it thought, the lines it compared with their chances, and what it could still have played when it ended a turn (`sim/Live/Diary.cs`).

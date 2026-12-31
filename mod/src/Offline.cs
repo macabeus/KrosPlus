@@ -186,6 +186,8 @@ namespace KrosPlus
             {
                 Debug.Log("[KrosPlus] offline match: seed " + options.Seed + ", the player is number " + options.Human + ", deck " + string.Join(",", options.HumanDeck)
                           + " against " + string.Join(", ", options.BotDeck.GroupBy(n => n).Select(g => g.Count() + " " + g.Key)));
+                Debug.Log("[KrosPlus] offline match: KrosPlus " + typeof(Offline).Assembly.GetName().Version.ToString(3) + " build " + typeof(Offline).Module.ModuleVersionId.ToString("N").Substring(0, 8)
+                          + ", gods " + options.HumanGod + " against " + options.BotGod + ", the bot's deck " + (options.BotDeckName ?? "?"));
                 match = new LiveMatch(options) { Note = n => Debug.Log("[KrosPlus] offline: " + n) };
                 Answer(match);
                 foreach (var command in asked.GetConsumingEnumerable())
@@ -199,7 +201,9 @@ namespace KrosPlus
                 }
             }
             catch (Exception e) { Debug.LogError("[KrosPlus] offline: " + e); }
-            if (match != null) Debug.Log("[KrosPlus] offline match, as the player saw it:\n" + match.Game.LogText(options.Human));
+            if (match == null) return;
+            Debug.Log("[KrosPlus] offline match, as the player saw it:\n" + match.Game.LogText(options.Human));
+            Debug.Log("[KrosPlus] offline match, as the bot thought:\n" + match.Diary.Text());
         }
 
         void Answer(LiveMatch match)

@@ -40,6 +40,9 @@ namespace KrosPlus.Sim
         /// <summary>Called with the lines compared by playouts: their plays, how they look, how they end (0 to 1).</summary>
         public Action<Game, List<(string Plays, double Look, double Result, int Playouts)>> OnPlan;
 
+        /// <summary>Did the last thinking stop because of TurnMs?</summary>
+        public bool CutShort { get; private set; }
+
         public Planner(Policy policy = null) : base(policy) { }
 
         /// <summary>The player a policy asks for.</summary>
@@ -77,6 +80,7 @@ namespace KrosPlus.Sim
                 if (print == Print(real)) return next;      // all went as thought: no need to think again
                 rest.Clear();
             }
+            CutShort = false;
             var clock = Stopwatch.StartNew();
             limit = TurnMs > 0 ? Math.Max(100, (TurnMs - spent) * 3 / 4) : 0;      // a drawn card or a die may make it think again
             try { return Plan(real, p, clock); } finally { spent += clock.ElapsedMilliseconds; }
@@ -107,7 +111,7 @@ namespace KrosPlus.Sim
                 PlayForward(real, p, left, done, each, clock);
                 done += each;
                 left = left.OrderByDescending(l => l.Mean).Take(Math.Max(1, (left.Count + 1) / 2)).ToList();
-                if (limit > 0 && clock.ElapsedMilliseconds > limit) break;
+                if (CutShort = limit > 0 && clock.ElapsedMilliseconds > limit) break;
             }
             OnPlan?.Invoke(real, lines.OrderByDescending(l => l.Mean).Select(l => (Tell(g, l), l.Value, l.Mean, l.N)).ToList());
             CursesFirst(g, p, left[0]);

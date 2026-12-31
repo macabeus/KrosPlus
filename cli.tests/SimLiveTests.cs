@@ -497,6 +497,27 @@ public class SimLiveTests
         Assert.True(refused.Count < 5, string.Join("; ", refused));
     }
 
+    // The log of an offline match says what the bot thought; writing it down must not change how it plays.
+    [Fact]
+    public void The_diary_tells_what_the_bot_thought_and_how_long()
+    {
+        var bot = new Planner(new Policy { Think = 8, Beam = 3, Lines = 4, Horizon = 1 });
+        var deck = Deck.Find("iop_tofu");
+        var diary = new Diary(bot);
+        var with = Runner.Play(new Game(deck.Cards, Deck.Find("cra_mid").Cards, 5), diary, new PassPlayer());
+        var without = Runner.Play(new Game(deck.Cards, Deck.Find("cra_mid").Cards, 5), new Planner(bot.Policy), new PassPlayer());
+        Assert.Equal(without.LogText(), with.LogText());
+        var lines = diary.Text().Split('\n');
+        Assert.StartsWith("policy ", lines[0]);
+        Assert.StartsWith("mulligan: ", lines[1]);
+        Assert.StartsWith("turn 1: 1 AP, reserve ", lines[2]);
+        Assert.Contains(lines, l => l.StartsWith("  thought ") && l.Contains(" playouts: ") && l.Contains("% "));
+        Assert.Contains(lines, l => l.StartsWith("  plays "));
+        Assert.Contains(lines, l => l.StartsWith("  ends with ") && l.EndsWith(" s"));
+        Assert.StartsWith("thinking per turn: median ", lines[^1]);
+        Assert.Equal(diary.Turns.Count, lines.Count(l => l.StartsWith("turn ")));
+    }
+
     /// <summary>A whole match with a quick bot in the client's seat.</summary>
     static void PlayOut(LiveMatch m, int human, Action<string> note, string what)
     {

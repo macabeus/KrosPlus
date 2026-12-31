@@ -373,7 +373,7 @@ namespace KrosPlus
             var options = new LiveOptions
             {
                 HumanDeck = Cards(mine), HumanGod = (int)mine.God, HumanLook = Look(mine.God),
-                BotDeck = sim?.Cards ?? Cards(theirs).Select(c => Registry.NameOf(c) ?? "@" + c).ToList(), BotGod = (int)theirs.God, Bot = Planner.Opponent(policy),
+                BotDeck = sim?.Cards ?? Cards(theirs).Select(c => Registry.NameOf(c) ?? "@" + c).ToList(), BotGod = (int)theirs.God, BotDeckName = sim?.Key ?? theirs.Name, Bot = Planner.Opponent(policy),
                 BotLook = look.ContainsKey((int)CustomisationSlotType.Pedestal) ? look : null,
                 Human = random.Next(2), Seed = (ulong)random.Next()
             };

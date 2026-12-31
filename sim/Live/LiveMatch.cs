@@ -30,6 +30,8 @@ namespace KrosPlus.Sim.Live
         /// <summary>The trading cards of the client's deck.</summary>
         public List<int> HumanDeck;
         public List<string> BotDeck;
+        /// <summary>What the bot's deck is called, for the log.</summary>
+        public string BotDeckName;
         /// <summary>The bot; null: one with the default policy.</summary>
         public Bot Bot;
         /// <summary>The client's player number: 0 plays first.</summary>
@@ -56,7 +58,8 @@ namespace KrosPlus.Sim.Live
         public readonly LiveGame Game;
         /// <summary>Lines for a log: refused plays.</summary>
         public Action<string> Note = _ => { };
-        readonly Bot bot;
+        /// <summary>What the bot thought, for a log after the match.</summary>
+        public readonly Diary Diary;
         readonly int human, other;
         bool waiting;
 
@@ -67,7 +70,7 @@ namespace KrosPlus.Sim.Live
             if (unknown.Count > 0) throw new ArgumentException("unknown card ids: " + string.Join(", ", unknown));
             var mine = o.HumanDeck.Select(Registry.NameOf).ToList();
             human = o.Human; other = 1 - human;
-            bot = o.Bot ?? new Bot();
+            Diary = new Diary(o.Bot ?? new Bot());
             Game = new LiveGame(human == 0 ? mine : o.BotDeck, human == 0 ? o.BotDeck : mine, human, o.Seed, o.HumanDeck);
             Json Player(int i)
             {
@@ -113,7 +116,7 @@ namespace KrosPlus.Sim.Live
             switch (c.Type)
             {
                 case "MulliganChoiceCmd" when g.Phase == "mulligan" && !g.MulliganDone[human]:
-                    g.Exchange(c.CardIds, bot.Mulligan(Game.SeenBy(other), other));
+                    g.Exchange(c.CardIds, Diary.Mulligan(Game.SeenBy(other), other));
                     waiting = true;
                     yield return true;
                     break;
@@ -203,6 +206,6 @@ namespace KrosPlus.Sim.Live
             return GameAction.Play(i, at, target, reveal);
         }
 
-        IEnumerable<bool> BotTurn() => Game.Phase == "play" && Game.Active == other ? Runner.Steps(Game, bot, e => Note("bot: " + e)) : new bool[0];
+        IEnumerable<bool> BotTurn() => Game.Phase == "play" && Game.Active == other ? Runner.Steps(Game, Diary, e => Note("bot: " + e)) : new bool[0];
     }
 }
