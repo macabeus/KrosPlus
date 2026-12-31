@@ -186,8 +186,9 @@ namespace KrosPlus.Sim
             for (int i = 0; i < line.Picks.Count; i++)
             {
                 sim = After(sim, p, line.Picks[i], SeedFor(g, p, 500 + i));        // as in Search: with the same draws and dice
-                if (sim == null || sim.Phase != "play" || sim.Active != p) return;
-                rest.Enqueue((Print(sim), i + 1 < line.Picks.Count ? line.Picks[i + 1] : null));
+                // After the last play it looks again, now that it knows what it drew: there may be AP left for more.
+                if (sim == null || sim.Phase != "play" || sim.Active != p || i + 1 == line.Picks.Count) return;
+                rest.Enqueue((Print(sim), line.Picks[i + 1]));
             }
         }
 

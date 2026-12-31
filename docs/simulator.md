@@ -52,7 +52,8 @@ matches against `thinker`, with the same decks and in the same time; the present
   `NetInput` or the inputs of `Judge`, and it must be trained again too.
 
 The planner decides on a whole turn at once and keeps to it. It thinks again only when the match does not look as it expected,
-for example after a drawn card or a die, so a turn of many cards gets as much thought as a short one. For a card that points at a cell it tries
+for example after a drawn card or a die, so a turn of many cards gets as much thought as a short one. It also looks once more before it
+ends the turn: action points may be left that no compared line had a use for. For a card that points at a cell it tries
 some of every sort: cells its own minions will walk over, cells nobody will, and cells an enemy will.
 A card's `Hint.Pointless` names plays that nothing would come of, such as a harmful Glyph with no enemy around it: the bot keeps the card
 while its hand has room.
@@ -66,6 +67,7 @@ a minion with Gangreed only by the life it will have left at the Dofus ahead.
 |---|---|---|
 | twice the thinking (`think=128,beam=12,lines=24,wide=100`): used now | 55% (52 to 58) | 960 |
 | four times the thinking against twice: nothing clear for twice the wait | 52% (48 to 55) | 560 |
+| one more look before the turn ends (used now: no stronger, but it wastes fewer action points) | 50% (48 to 53) | 960 |
 | looking 4 turns ahead instead of 2, with the rush and combo decks | 50% (45 to 55) | 320 |
 | attacking more (`aggression=2`), with the rush and combo decks | 51% (47 to 55) | 480 |
 | a network of its own for each kind of deck (rush, midrange, control, combo) | 50% (47 to 54) | 640 |
