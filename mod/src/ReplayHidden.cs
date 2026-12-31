@@ -47,8 +47,11 @@ namespace KrosPlus
             {
                 if (db == null) return;
                 if (!db.Query("SELECT 1 FROM matches WHERE id = ? AND result IS NOT NULL", matchId).Any()) return;
-                // CardMoved gives the card, 0 when hidden; a cost change gives the card it applies to.
-                Read(db, matchId, "CardMoved", "Card", "TradingCard");
+                // Every card that was moved or played openly. A card made during the match (a Loot, a Curse, an Orb)
+                // is named only when it is played, not by its move out of the hand.
+                foreach (var row in db.Query("SELECT DISTINCT instance, card_id FROM events WHERE match_id = ? AND type IN ('CardMoved', 'CardToBePlayed', 'CardPlayed') AND instance IS NOT NULL AND card_id IS NOT NULL", matchId))
+                    named[System.Convert.ToInt32(row[0])] = System.Convert.ToUInt32(row[1]);
+                // A cost change gives the card it applies to.
                 Read(db, matchId, "PlayerCardCostModified", "RelatedCardInstance", "RelatedTradingCard");
             }
             foreach (var m in messages)

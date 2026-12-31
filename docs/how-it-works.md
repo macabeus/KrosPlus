@@ -118,7 +118,8 @@ Only the match's own messages are replayed: rank, quest, chat and reward message
 the end-of-match result handlers are emptied, as for a spectator.
 
 **Hidden cards in replays** (`ReplayHidden.cs`): a card keeps its instance id all match, so a card
-the opponent plays or reveals later is known from the moment they hold it. Some saved messages also
+the opponent plays or reveals later is known from the moment they hold it. A card made during the match
+(a Loot, a Curse, an Orb) moves out of the hand without a name, so its play names it. Some saved messages also
 name a hidden card, and at times the pile. A replay shows these cards face up in the hand and in gold
 in the opponent panel. Cards never revealed stay hidden. The bar's **HIDE CARDS** button turns
 them off, to watch without knowing. It reads only the saved match, through the
