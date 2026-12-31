@@ -28,7 +28,7 @@ namespace KrosPlus.Sim
         public List<(string First, string Second, double Share, double Times)> Combos = new List<(string, string, double, double)>();
 
         static Dictionary<string, DeckStyle> all;
-        static Dictionary<string, DeckStyle> All => all ??= measured.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(Parse).ToDictionary(s => s.Key);
+        static Dictionary<string, DeckStyle> All => all ??= measured.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(Parse).ToDictionary(s => s.Key);
 
         /// <summary>Null for a deck that was not measured.</summary>
         public static DeckStyle Of(Deck deck) => deck?.Key != null && All.TryGetValue(deck.Key, out var s) ? s : null;
@@ -51,7 +51,7 @@ namespace KrosPlus.Sim
 
         static DeckStyle Parse(string line)
         {
-            var p = line.TrimEnd('\r').Split('\t');
+            var p = line.Split('\t');
             string[][] Items(string text) => text.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('=', '+')).ToArray();
             return new DeckStyle
             {
