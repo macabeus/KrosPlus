@@ -58,6 +58,7 @@ ends the turn: action points may be left that no compared line had a use for. Fo
 some of every sort: cells its own minions will walk over, cells nobody will, and cells an enemy will.
 A card's `Hint.Pointless` names plays that nothing would come of, such as a harmful Glyph with no enemy around it: the bot keeps the card
 while its hand has room.
+When it is all but lost (under 4%), the chances of its lines differ only by noise: it then takes the line with the best board.
 Of the same plays in another order it keeps the order that ends best, and it plays its Curses as early as it can: one may win at once
 or show a Dofus. A win counts a little less for every turn it takes (`sooner`), so it does not put off a likely one. Both judges count
 a minion with Gangreed only by the life it will have left at the Dofus ahead.
@@ -260,8 +261,9 @@ two tabs: *Built-in decks* (with the game's starter deck), where it opens, and *
 shows the cards of the chosen one, in the window of the match history's decks, and in a second tab, *STATS*, how it
 plays (`mod/src/DeckStats.cs`): only what was measured, so your own decks have just their costs there. The chosen deck's style
 and difficulty also stand beside the button, and its name and style under the opponent's name while the match loads
-and when you point at that name. The match is the game's own fight screen
-(`mod/src/OfflineMenu.cs`, `mod/src/Offline.cs`):
+and when you point at that name. *RANDOM*, a cell among the gods, draws one of the built-in decks as the match starts;
+neither its name nor its style is shown then. The match is the game's own fight screen
+(`mod/src/OfflineMenu.cs`, `mod/src/OfflineRandom.cs`, `mod/src/Offline.cs`):
 
 - As in a [replay](how-it-works.md#replays), the game is given a connection with no socket behind it. What the
   game sends (play a card, end the turn) goes to a `LiveMatch` in a thread of its own, and the messages that
@@ -272,7 +274,8 @@ and when you point at that name. The match is the game's own fight screen
   every event, and the tests check it.
 - The bot decides on a copy of the match (`Game.SeenBy`) where your hand and deck are blank and your hidden Dofus are
   dealt again. It does not know your cards; it guesses them from the decks of your god.
-- It is the thinking bot with the neural judge: about a second and a half for most turns on a fast computer, four at most.
+- It is the thinking bot with the neural judge: about a second and a half for most turns on a fast computer. It aims at four at most, but a turn in which it
+  thinks again several times takes longer (6.6 seconds were seen).
 - Before a match with cards whose effect is not simulated, the game names them and asks.
 - The match's log is written to the game's `Player.log` once it ends: as you saw it, then as the bot thought. The second part
   has its hand, how long it thought, the lines it compared with their chances, and what it could still have played when it ended a turn (`sim/Live/Diary.cs`).

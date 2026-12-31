@@ -31,7 +31,7 @@ namespace KrosPlus
     // What the player chose last, on this computer only.
     static class OfflineChoice
     {
-        const string On = "KrosPlus.offline", GodKey = "KrosPlus.offline.god", DeckKey = "KrosPlus.offline.deck.";
+        const string On = "KrosPlus.offline", GodKey = "KrosPlus.offline.god", RandomKey = "KrosPlus.offline.random", DeckKey = "KrosPlus.offline.deck.";
         public static Deck MyDeck;
 
         public static bool Selected
@@ -44,6 +44,13 @@ namespace KrosPlus
         {
             get => (God)PlayerPrefs.GetInt(GodKey, (int)God.Iop);
             set => PlayerPrefs.SetInt(GodKey, (int)value);
+        }
+
+        /// The opponent is drawn when the match starts, instead of the god above.
+        public static bool Random
+        {
+            get => PlayerPrefs.GetInt(RandomKey, 0) == 1;
+            set => PlayerPrefs.SetInt(RandomKey, value ? 1 : 0);
         }
 
         public static string DeckOf(God god) => PlayerPrefs.GetString(DeckKey + (int)god, "");
@@ -75,6 +82,8 @@ namespace KrosPlus
         }
 
         public static IEnumerable<Deck> Decks { get { Load(); return decks; } }
+        /// Every built-in deck is as likely as another.
+        public static Deck Any(System.Random random) { Load(); return decks.Count == 0 ? null : decks[random.Next(decks.Count)]; }
         /// The simulator's deck behind a deck of the page, or null for the player's own and the starter.
         public static Sim.Deck Of(Deck deck) { Load(); return sims.TryGetValue(deck.Id.Value, out var d) ? d : null; }
 
@@ -121,6 +130,9 @@ namespace KrosPlus
         Deck told;
         readonly List<GameObject> squares = new List<GameObject>();     // the places without a deck
         bool starting;
+        GodButton randomCell;                           // among the gods
+        RandomStage stage;                              // in the place of the god and the decks
+        bool random, randomReady;
 
         public IPlayerDeckProvider DeckProvider => provider;
         public override ChatOccupation ChatOccupation => ChatOccupation.Idle;
@@ -149,6 +161,7 @@ namespace KrosPlus
             ui.setGameType(GameType.Friendly);          // the one that shows PLAY alone
             foreach (var cell in ui.GetComponentsInChildren<GodButton>(true)) Redden(cell);
             MakeTabs(ui);
+            stage = RandomStage.Make(ui, Glow(ui), nothing.GetComponent<Text>(), OfflineCatalog.Decks.Select(d => d.God).Distinct());
             Show(ui, OfflineChoice.Opponent);
         }
 
@@ -253,9 +266,55 @@ namespace KrosPlus
             ShowTab();
         }
 
+        // ---- the random opponent: a cell among the gods ----------------------------------------
+
+        // The game's grid has more cells than gods, and draws the rest as a locked stone. The first of
+        // those is unlocked, so it lights up and is chosen like a god. Only what the choice does is ours:
+        // the game would look up a god behind it.
+        void KeepRandomCell(MatchmakingUI ui)
+        {
+            if (randomCell == null)
+            {
+                var gods = typeof(MatchmakingUI).GetField("m_godSelection", Field).GetValue(ui) as GodSelection;
+                var cells = typeof(GodSelection).GetField("m_godButtons", Field).GetValue(gods) as GodButton[];
+                var free = cells.FirstOrDefault(c => c.CurrentState == GodButton.State.LOCKED);
+                if (free == null || free.OnValueChanged == null) return;       // the grid has not started yet
+                randomCell = free;
+                free.OnValueChanged = RandomChosen;
+                var picto = typeof(GodButton).GetField("m_godPicto", Field);
+                var rim = cells.First(c => c.God == God.Ecaflip);          // purple already
+                RandomCell.Dress((Image)picto.GetValue(free), ((Image)picto.GetValue(rim)).sprite, Glow(ui), nothing.GetComponent<Text>());
+            }
+            // The game locks it again when it fills the grid again.
+            if (randomCell.CurrentState != GodButton.State.PLAYABLE) randomCell.setState(GodButton.State.PLAYABLE);
+            if (!randomReady) { randomReady = true; if (OfflineChoice.Random) randomCell.Selected = true; }
+            if (!random) return;
+            if (ui.DeckSelectionUI.gameObject.activeSelf) ui.DeckSelectionUI.gameObject.SetActive(false);
+            if (!starting && ui.hasFinishedOpening) ui.ButtonPlayInteractable(true);        // also when the last god had no deck
+        }
+
+        static GodPreview Preview(MatchmakingUI ui) => typeof(MatchmakingUI).GetField("m_godPreview", Field).GetValue(ui) as GodPreview;
+        static Sprite Glow(MatchmakingUI ui) => (typeof(GodPreview).GetField("m_godGlow", Field).GetValue(Preview(ui)) as SpriteRenderer)?.sprite;
+
+        // Another god turns this cell off before the game shows that god, so its pictures are back in time.
+        void RandomChosen(bool on)
+        {
+            var ui = pages.UI;
+            random = on;
+            if (ui == null) return;
+            stage.gameObject.SetActive(on);
+            ui.DeckSelectionUI.gameObject.SetActive(!on);
+            ui.GodCustoPreview.gameObject.SetActive(!on);
+            var preview = Preview(ui);
+            preview.gameObject.SetActive(!on);
+            // The sky keeps the last god's colour otherwise.
+            if (on) (typeof(GodPreview).GetField("m_backgroundSprite", Field).GetValue(preview) as SpriteRenderer)?.material.SetFloat("_TintFactor", 0f);
+        }
+
         // How the chosen deck plays, for a built-in one.
         void Update()
         {
+            if (pages.UI != null && nothing != null) KeepRandomCell(pages.UI);
             var deck = pages.UI != null ? pages.UI.Deck : null;
             if (style == null || ReferenceEquals(deck, told)) return;
             told = deck;
@@ -354,8 +413,12 @@ namespace KrosPlus
 
         void Remember()
         {
-            OfflineChoice.Opponent = pages.UI.God;
-            OfflineChoice.Remember(pages.UI.Deck);
+            OfflineChoice.Random = random;
+            if (!random)
+            {
+                OfflineChoice.Opponent = pages.UI.God;
+                OfflineChoice.Remember(pages.UI.Deck);
+            }
             PlayerPrefs.Save();
         }
 
@@ -369,7 +432,7 @@ namespace KrosPlus
         void Play()
         {
             var mine = OfflineChoice.MyDeck;
-            var theirs = pages.UI.Deck;
+            var theirs = random ? OfflineCatalog.Any(new System.Random()) : pages.UI.Deck;
             if (starting || mine == null || theirs == null) return;
             Remember();
             var lost = OfflineCatalog.WithoutEffect(mine, theirs);
@@ -399,15 +462,15 @@ namespace KrosPlus
             var sim = OfflineCatalog.Of(theirs);
             // A deck of the simulator comes with its own way of playing; another is played the way the ladder plays that god.
             var policy = sim?.Policy.Clone() ?? Sim.Deck.PolicyFor(theirs.God.ToString());
-            var random = new System.Random();
+            var dice = new System.Random();
             var options = new LiveOptions
             {
                 HumanDeck = Cards(mine), HumanGod = (int)mine.God, HumanLook = Look(mine.God),
                 BotDeck = sim?.Cards ?? Cards(theirs).Select(c => Registry.NameOf(c) ?? "@" + c).ToList(), BotGod = (int)theirs.God, BotDeckName = sim?.Key ?? theirs.Name, Bot = Planner.Opponent(policy),
                 BotLook = look.ContainsKey((int)CustomisationSlotType.Pedestal) ? look : null,
-                Human = random.Next(2), Seed = (ulong)random.Next()
+                Human = dice.Next(2), Seed = (ulong)dice.Next()
             };
-            Offline.Opponent = sim;
+            Offline.Opponent = random ? null : sim;         // a random one is not named
             if (Offline.Start(options)) yield break;
 
             versus.Close();

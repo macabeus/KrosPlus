@@ -35,7 +35,7 @@ namespace KrosPlus
     {
         public static bool Active { get; private set; }
         public static string Error { get; private set; }
-        /// The built-in deck the opponent plays, or null.
+        /// The built-in deck the opponent plays, shown under its name. Null for another deck, and for a random opponent, which stays a surprise.
         public static Sim.Deck Opponent;
         static OmgServerConnection real;
         static OfflineConnection conn;
