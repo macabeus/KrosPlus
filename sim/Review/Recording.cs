@@ -258,7 +258,7 @@ public class Recording
         public Game Before, After;
         public Action<Game> Act;
         public int[] Choices;
-        /// <summary>It threw a die, or told its player something new: a card drawn, a Dofus shown.</summary>
+        /// <summary>It threw a die, or told its player something new: a card drawn, a Dofus shown, what luck decided.</summary>
         public bool Dice, News;
         /// <summary>For the end of a turn: what was thrown, the cards that threw it, and the enemy's Dofus that it showed, by row.</summary>
         public int[] Thrown;
@@ -390,9 +390,31 @@ public class Recording
             }
             finally { g.TargetOptional = false; g.Pointed = default; }
         }, extra);
-        if (mine && turn.Count > 0) Done(turn[turn.Count - 1]);
+        if (mine && turn.Count > 0) { var n = turn[turn.Count - 1]; Done(n); n.News = n.News || ByLuck(n.Before, me, n.Act, n.Choices); }
         else if (dice && !seed) Done(EnemyDice[EnemyDice.Count - 1]);
     }
+
+    /// <summary>Did luck decide something that the player then saw? The same play with other dice: the board, the Dofus or the own hand come out otherwise.</summary>
+    public static bool ByLuck(Game before, int me, Action<Game> act, int[] choices = null)
+    {
+        string first = null;
+        for (ulong k = 1; k <= 12; k++)
+        {
+            var g = before.Clone(k);
+            g.LoadedChoices = choices;
+            g.Choosers = new Func<Game, int, IReadOnlyList<string>, string, int?>[] { (_, _, _, _) => 0, (_, _, _, _) => 0 };        // a choice is no luck
+            try { act(g); } catch (IllegalPlayException) { return false; }
+            string now = Seen(g, me);
+            if (first != null && now != first) return true;
+            first = now;
+        }
+        return false;
+    }
+
+    static string Seen(Game g, int me) => string.Join("|", g.Minions.Select(m => $"{m.Owner} {m.Card} {m.Cell} {m.Attack} {m.Life} {m.Armor} {m.Mp}").OrderBy(x => x, StringComparer.Ordinal))
+        + "/" + string.Join("|", g.Objects.Items().Select(o => $"{o.Cell} {o.Value.Name}").OrderBy(x => x, StringComparer.Ordinal))
+        + "/" + string.Join("|", g.Dofus.SelectMany(side => side).Select(d => $"{d.Life} {d.Revealed}"))
+        + "/" + string.Join("|", g.Players[me].Hand.Select(c => c.Name).OrderBy(x => x, StringComparer.Ordinal));
 
     void Done(Noted n) => (n.Act, n.Choices, n.After) = (did, chosen, sim.Clone(3));
     Action<Game> did;                                    // the last step, and the choices in it that fit the recording

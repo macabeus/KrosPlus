@@ -15,7 +15,7 @@ printf '[assembly: System.Reflection.AssemblyVersion("%s")]\n' "$V" > build/Vers
 refs=""
 for a in mscorlib netstandard System System.Core System.Numerics UnityEngine UnityEngine.CoreModule UnityEngine.IMGUIModule \
          UnityEngine.InputLegacyModule UnityEngine.UIModule UnityEngine.AnimationModule UnityEngine.UI UnityEngine.TextRenderingModule \
-         UnityEngine.PhysicsModule UnityEngine.UnityWebRequestModule Newtonsoft.Json Main Ankama.OMG.Data Ankama.Utilities \
+         UnityEngine.PhysicsModule UnityEngine.UnityWebRequestModule Newtonsoft.Json Main Data.Common Ankama.OMG.Data Ankama.Utilities \
          Ankama.SpinConnection Ankama.OMG.Protocol Google.Protobuf; do
   refs="$refs -r:$M/$a.dll"
 done

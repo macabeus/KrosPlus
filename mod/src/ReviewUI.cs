@@ -1,12 +1,14 @@
 // The controls of a replay and the match review (ReviewRunner.cs makes it): a small player under the game's own
-// buttons, at the top right, with play, speed, the opponent's cards, the marks before and after, and leave; under
-// them the match as a line of the chance to win. A card at the bottom right comes only when there is something to say.
+// buttons, at the top right, with play, speed, the opponent's cards, the turns before and after, and leave; under
+// them the match as a line of the chance to win. A card at the bottom right comes only when there is something to say, or for every turn (the ? button).
 //
-// A click on a mark takes the replay there and stops before the play. The card has the choices with their chances,
-// the reason and the luck. A click on the line just goes there.
+// A click on a mark takes the replay there: the board as it was, a moment later the play, and then the card, with the
+// choices and their chances, the reason and the luck, while the bot's choice is marked on the board. A click on the line,
+// and the arrows, just go there. On the way the picture of the board before stays, and fades into the new one.
 // On the board: numbers where the plays of the choice under the mouse go, and the mark of a play just shown.
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -20,9 +22,15 @@ namespace KrosPlus
 {
     public partial class ReplayUI
     {
-        bool help;
+        bool every;                                      // the ? button: a card for every turn, not only for marks
         long reviewFor;
         int dismissed, goingTo;                          // the decision whose card was closed; the turn on the way to
+        int since;                                       // the last jump went to this message: what was played before it is not told
+        bool leaving, played;                            // the picture is being taken; the asked play was started
+        int leavingTo;
+        bool goingToEnemy;                               // it goes to a turn of the opponent
+        float thereSince = -1f, goingSince;
+        Option hover;                                    // the choice under the mouse
         GameObject player, momentPanel, cover, tip;
         RectTransform chart, momentBody;
         Text turnText, speedText, tipText;
@@ -35,7 +43,8 @@ namespace KrosPlus
         Moment boardMarkOf;
         bool quiet, wasMuted;
         Text coverAt;
-        GameObject coverStop;
+        CanvasGroup coverFade;
+        Texture2D picture;
 
         const float MomentW = 500f, MomentH = 372f, PlayerW = 446f, PlayerH = 122f;
         static readonly Color Ink = new Color(0.95f, 0.96f, 1f), Dim = new Color(0.66f, 0.71f, 0.86f), Gold = new Color(1f, 0.85f, 0.35f);
@@ -49,36 +58,74 @@ namespace KrosPlus
         void UpdateReview(bool inReplay)
         {
             ReviewRunner.Update();
-            ShowCover(Replayer.Reopening || GoingToWatch || Replayer.Active && Replayer.Jumping);
+            bool going = leaving || Replayer.Reopening || Replayer.Active && Replayer.Jumping;
+            ShowCover(going || GoingToWatch);
             if (inReplay && reviewFor != Replayer.MatchId)
             {
                 // The review starts with the replay, or comes from the history when the match was reviewed before.
                 reviewFor = Replayer.MatchId;
-                asked = null; dismissed = 0; help = false;
+                asked = null; dismissed = 0; since = 0;
                 ReviewRunner.Start(reviewFor);
                 chartShown = momentShown = null;
             }
             if (!Replayer.Active && !Replayer.Reopening && !(MainStateMachine.Instance?.CurrentState is ReplayFightState)) { reviewFor = 0; asked = null; }
-            bool show = inReplay && !Replayer.Jumping && !Replayer.Reopening;
+            bool show = inReplay && !going;
             if (show && player == null) MakePlayer();
-            bool room = show && !GameWindowOpen();
+            // The player stays while the board changes: another click can follow at once.
+            bool room = (show || going && reviewFor != 0) && !GameWindowOpen();
             if (player != null && player.activeSelf != room) player.SetActive(room);
             if (!show)
             {
-                if (momentPanel != null) momentPanel.SetActive(false);
-                momentShown = null;
-                if (tip != null) tip.SetActive(false);
-                ClearBadges(); MarkBoard(null);
+                ClearBoard(keepCard: going && every);
+                if (room && player != null) { RefreshPlayer(); DrawChart(); }
                 return;
             }
-            if (asked != null && Replayer.Seq >= asked.End) asked = null;
+            if (asked != null && Replayer.Seq > asked.End) asked = null;
+            ShowAsked();
             RefreshPlayer();
             DrawChart();
             DrawMoment();
             PointAtChart();
-            var on = asked == null ? LastShown() : null;
+            var on = ToTell();
             MarkBoard(on != null && on.Mark != "" && on.Mark != "=" ? on : null);
+            // While the replay waits: the choice under the mouse, else the bot's, next to what was played.
+            var choice = hover ?? (on != null && on.Bad && Replayer.Paused && Replayer.Seq == on.End && on.Seq != dismissed ? on.BestOption : null);
+            if (choice != badgesOf) { ClearBadges(); if (choice != null) ShowBadges(choice); }
             if (badgesOf != null) PlaceBadges();
+        }
+
+        // The card and all that lies on the board.
+        void ClearBoard(bool keepCard = false)
+        {
+            if (!keepCard)
+            {
+                if (momentPanel != null) momentPanel.SetActive(false);
+                momentShown = null;
+            }
+            hover = null;
+            if (tip != null) tip.SetActive(false);
+            ClearBadges(); MarkBoard(null);
+        }
+
+        // At a mark that was asked for: first the board as the player saw it, then the play.
+        void ShowAsked()
+        {
+            if (asked == null || played) return;
+            if (!Replayer.Paused) { played = true; return; }         // the player went on by hand
+            if (cover != null) { thereSince = Time.unscaledTime; return; }
+            if (Time.unscaledTime - thereSince < BeforePlay) return;
+            played = true;
+            Replayer.PlayTo(asked.End);
+        }
+        const float BeforePlay = 1f;
+
+        // The decision to tell about: the one asked for once it was played and the replay waits, else the last one shown,
+        // unless the replay came here past it.
+        Moment ToTell()
+        {
+            if (asked != null) return Replayer.Seq >= asked.End && Replayer.Paused ? asked : null;
+            var last = LastShown();
+            return last != null && last.End >= since ? last : null;
         }
 
         // The last decision that the replay has shown whole.
@@ -136,9 +183,9 @@ namespace KrosPlus
             float words = w - 28f - 44 - 50 - 44 - 36 - 36 - 34 - 44 - 35f;
             turnText = Label(top, "", 17, TextAnchor.MiddleCenter, Color.white, Put(words), y, words, 40);
             turnText.verticalOverflow = VerticalWrapMode.Overflow; turnText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            backIcon = IconBtn(top, Icons.Back(), Put(36), y, 36, 38, () => { if (Mark(-1) is Moment m) GoTo(m); }, pink: false);
-            nextIcon = IconBtn(top, Icons.Next(), Put(36), y, 36, 38, () => { if (Mark(1) is Moment m) GoTo(m); }, pink: false);
-            Btn(top, "?", Put(34), y, 34, 38, () => { help = !help; }, 22);
+            backIcon = IconBtn(top, Icons.Back(), Put(36), y, 36, 38, () => GoToTurn(-1), pink: false);
+            nextIcon = IconBtn(top, Icons.Next(), Put(36), y, 36, 38, () => GoToTurn(1), pink: false);
+            Btn(top, "?", Put(34), y, 34, 38, () => { every = !every; dismissed = 0; }, 22);
             IconBtn(top, Icons.Cross(), Put(44), y, 44, 38, Leave);
 
             var area = Node("Chart", top);
@@ -148,25 +195,17 @@ namespace KrosPlus
 
         static void NextSpeed() => Replayer.SetSpeed(Replayer.Speeds[(Array.FindIndex(Replayer.Speeds, s => Math.Abs(s - Replayer.Speed) < 0.01f) + 1) % Replayer.Speeds.Length]);
 
-        // The mark before (-1) or after (1) where the replay is.
-        Moment Mark(int way)
-        {
-            var marks = ReviewRunner.Moments.Where(m => m.Bad || m.Good).OrderBy(m => m.Seq);
-            if (way > 0) return marks.FirstOrDefault(m => asked != null ? m.Seq > asked.Seq : m.Seq > Replayer.Seq);
-            return marks.LastOrDefault(m => asked != null ? m.Seq < asked.Seq : m.Seq <= Replayer.Seq);
-        }
-
         void RefreshPlayer()
         {
             string note = !ReviewRunner.Working ? "" : ReviewRunner.Total == 0 ? "reading" : ReviewRunner.Finished + " of " + ReviewRunner.Total;
-            string turn = "Turn " + Math.Max(Replayer.Turn, 0) + " / " + Replayer.LastTurn + (note == "" ? "" : "\n<size=13><color=#ffd959>" + note + "</color></size>");
+            string turn = "Turn " + (leaving || Replayer.Jumping || Replayer.Reopening ? goingTo : Math.Max(Replayer.Turn, 0)) + " / " + Replayer.LastTurn + (note == "" ? "" : "\n<size=13><color=#ffd959>" + note + "</color></size>");
             if (turnText.text != turn) turnText.text = turn;
             string speed = Replayer.Speed.ToString(CultureInfo.InvariantCulture) + "×";
             if (speedText.text != speed) speedText.text = speed;
             playIcon.sprite = Replayer.Paused ? Icons.Play() : Icons.Pause();
             eyeIcon.sprite = ReplayHidden.Shown ? Icons.Eye() : Icons.EyeShut();
             void Lit(Image i, bool on) { i.color = new Color(1f, 1f, 1f, on ? 1f : 0.3f); }
-            Lit(backIcon, Mark(-1) != null); Lit(nextIcon, Mark(1) != null);
+            Lit(backIcon, Replayer.TurnStart(-1).Seq > 0); Lit(nextIcon, Replayer.TurnStart(1).Seq > 0);
         }
 
         Image Box(Transform parent, Color color, float x, float y, float w, float h, Sprite sprite = null)
@@ -233,7 +272,7 @@ namespace KrosPlus
         // The decision under the mouse in the chart, -1: none.
         int Pointed()
         {
-            if (chart == null || !chart.gameObject.activeInHierarchy || cover != null) return -1;
+            if (chart == null || !chart.gameObject.activeInHierarchy) return -1;
             int n = ReviewRunner.Plan.Count;
             float w = chart.sizeDelta.x, h = chart.sizeDelta.y;
             if (n < 2 || !RectTransformUtility.ScreenPointToLocalPointInRectangle(chart, Input.mousePosition, null, out var p)) return -1;
@@ -245,10 +284,17 @@ namespace KrosPlus
         {
             int i = Pointed();
             if (i < 0) return;
-            asked = null; help = false;
             var d = ReviewRunner.Plan[i];
-            goingTo = d.Turn;
-            Replayer.JumpTo(d.Seq, Leave);
+            goingToEnemy = false;
+            Go(null, d.Turn, d.Seq);
+        }
+
+        void GoToTurn(int way)
+        {
+            var t = Replayer.TurnStart(way);
+            if (t.Seq == 0) return;
+            goingToEnemy = OmgMain.FightInfo != null ? t.Fighter != OmgMain.FightInfo.Allied.Index : goingToEnemy;
+            Go(null, t.Turn, t.Seq);
         }
 
         // The turn under the mouse and its chance to win.
@@ -274,11 +320,39 @@ namespace KrosPlus
 
         // ---- the moment --------------------------------------------------------------------
 
-        // Takes the replay to a moment, before its play.
-        void GoTo(Moment m)
+        // Takes the replay to a mark: before its play, which follows.
+        void GoTo(Moment m) { goingToEnemy = false; Go(m, m.Turn, m.Seq); }
+
+        void Go(Moment mark, int turn, int seq)
         {
-            asked = m; help = false; dismissed = 0; goingTo = m.Turn;
-            Replayer.JumpTo(m.Seq, Leave);
+            (asked, goingTo, since, leavingTo) = (mark, turn, seq, seq);
+            played = false; dismissed = 0;
+            chartShown = null;
+            if (leaving) return;
+            if (Replayer.Jumping || Replayer.Reopening && cover != null) { Replayer.JumpTo(seq, Leave); return; }
+            leaving = true;
+            ClearBoard(keepCard: every);      // the card for every turn stays, and changes on arrival
+            StartCoroutine(SetOff());
+        }
+
+        // The picture of the board, as soon as it is drawn without the card, then the jump behind it.
+        IEnumerator SetOff()
+        {
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                if (picture != null) Destroy(picture);
+                picture = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+                picture.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+                picture.Apply(false);
+            }
+            catch (Exception e) { Debug.LogWarning("[KrosPlus] replay picture: " + e.Message); picture = null; }
+            if (cover != null) Destroy(cover);
+            cover = null;
+            goingSince = Time.unscaledTime;
+            MakeCover();
+            Replayer.JumpTo(leavingTo, Leave);
+            leaving = false;
         }
 
         // Only as tall as what it has to say: the board is behind it. 0: nothing to say.
@@ -291,17 +365,38 @@ namespace KrosPlus
 
         void DrawMoment()
         {
-            var shown = asked ?? LastShown();
-            string what = help ? "help" : shown != null && shown.Seq != dismissed && (shown.Bad || shown.Good) ? "tell" : "";
-            string now = what + "|" + (shown?.Seq ?? -1) + "|" + (help && ReviewRunner.Result != null);
+            var shown = ToTell();
+            int turn = 0;
+            if (every) (turn, shown) = Current();
+            string what = every ? shown != null ? "turn" : turn > 0 ? "wait" : "help" : shown != null && shown.Seq != dismissed && (shown.Bad || shown.Good) ? "tell" : "";
+            bool away = every && turn > 0 && (turn != Replayer.Turn || !MyTurn);
+            string now = what + "|" + turn + "|" + Replayer.Turn + "|" + away + "|" + (shown?.Seq ?? -1) + "|" + shown?.Mark + "|" + ReviewRunner.Learned.Count + "|" + (shown != null && shown.Parts > 1 ? StepsOf(shown).Count(s => s.Of != null) : 0) + "|" + (every && ReviewRunner.Result != null);
             if (now == momentShown) return;
             momentShown = now;
-            ClearBadges();
+            hover = null;
             foreach (Transform t in momentBody) Destroy(t.gameObject);
             if (what == "") Tall(0f);
-            else if (what == "help") { Tall(330f); Help(); }
-            else Tell(shown);
+            else if (what == "help") Only("ABOUT THE REVIEW", ReviewRunner.Error ?? "Your turns are judged one by one, and this card follows the replay: it comes with your first turn.");
+            else if (what == "wait") Only(away ? NowHeading() : "TURN " + turn, ReviewRunner.Error ?? (away ? "Your turn " + turn : "This turn") + " is not judged yet. It comes here as soon as it is.");
+            else Tell(shown, away);
             if (what != "") Close(shown);
+        }
+
+        static bool MyTurn => OmgMain.FightInfo != null && OmgMain.FightInfo.IsMyTurn;
+
+        // The same turn as the player bar says.
+        static string NowHeading() => "TURN " + Math.Max(Replayer.Turn, 0) + ": " + (MyTurn ? "YOUR TURN" : "THE ENEMY'S TURN");
+
+        // The turn that the replay is in: the player's decision being played, or in the enemy's turn their last one.
+        // Turn 0: the player had none yet. No moment: it is not judged yet.
+        (int Turn, Moment Of) Current()
+        {
+            if (asked != null) return (asked.Turn, asked);
+            var plan = ReviewRunner.Plan;
+            int i = plan.FindIndex(d => d.End >= Replayer.Seq);
+            bool mine = MyTurn;
+            if (i < 0 || Replayer.Seq != plan[i].End && (!mine || plan[i].Turn != Replayer.Turn)) i = plan.FindLastIndex(d => d.End <= Replayer.Seq);
+            return i < 0 ? (0, null) : (plan[i].Turn, ReviewRunner.Moments.FirstOrDefault(m => m.Seq == plan[i].Seq));
         }
 
         // The small cross of the card.
@@ -312,8 +407,8 @@ namespace KrosPlus
             Place(img.gameObject, Wide / 2f - 10f, Top - 14f, 24, 24);
             img.gameObject.AddComponent<Button>().onClick.AddListener(() =>
             {
-                if (help) help = false;
-                else dismissed = shown?.Seq ?? 0;
+                every = false;
+                dismissed = shown?.Seq ?? 0;
             });
         }
 
@@ -327,23 +422,30 @@ namespace KrosPlus
             Label(momentBody, text, 23, TextAnchor.MiddleLeft, titleColor, x / 2f - 15f, Top - 18f, Wide - x - 30f, 34, title: true);
         }
 
-        void Help()
+        // A card with nothing but words.
+        void Only(string title, string text)
         {
-            Title("ABOUT THE REVIEW", "");
-            var r = ReviewRunner.Result;
-            Label(momentBody, "The line is your chance to win: how often one bot would win against another from there, knowing only what you knew. Row 1 is the one at the top left of the board.\n\n"
-                    + "Click a mark to go to that turn, or anywhere on the line to go there. The arrows go from mark to mark."
-                    + (r == null ? "" : "\n\n<color=#a8b5db>Luck in this match, in points: draws " + Points(r.Draws) + ", your dice and effects " + Points(r.Plays) + ", enemy dice " + Points(r.EnemyDice) + ", dice at turn ends " + Points(r.TurnEnds) + "</color>"),
-                17, TextAnchor.UpperLeft, Ink, 0, -20, Wide, Top * 2f - 44f);
+            var label = Label(momentBody, text + HowTo(), 17, TextAnchor.UpperLeft, Ink, 0, 0, MomentW - 44f, 1000);
+            float h = label.preferredHeight + 6f;
+            Tall(28f + 44f + h);
+            Place(label.gameObject, 0, -Top + h / 2f, Wide, h);
+            Title(title, "");
         }
 
-        static string Heading(Moment m) => "TURN " + m.Turn + (m.Parts > 1 && m.Part > 1 ? ", AFTER THE " + (m.Part == 2 ? "1ST" : m.Part == 3 ? "2ND" : m.Part == 4 ? "3RD" : (m.Part - 1) + "TH") + " SURPRISE" : "");
+        // Under the card that follows the turns.
+        static string HowTo()
+        {
+            var r = ReviewRunner.Result;
+            var luck = r == null ? new List<string>() : new[] { ("draws ", r.Draws), ("your dice and effects ", r.Plays), ("enemy dice ", r.EnemyDice), ("turn ends ", r.TurnEnds) }
+                .Where(x => Math.Abs(x.Item2) >= 0.005).Select(x => x.Item1 + Points(x.Item2)).ToList();
+            return "\n\n<size=14><color=#a8b5db>%: chance to win, bot against bot. Blue: card played, pink: its target."
+                + (luck.Count == 0 ? "" : "\nLuck in the match: " + string.Join(", ", luck)) + "</color></size>";
+        }
 
         // The best choices and the one played, best first, with their chances; the plays of the one under the mouse show on the board.
-        void Rows(Moment m)
+        void Rows(List<Option> few, float y)
         {
-            float y = Top - 40f - ChoiceH / 2f;
-            var few = Few(m);
+            y -= ChoiceH / 2f;
             foreach (var o in few)
             {
                 bool best = o.Win >= few[0].Win - 1e-9;
@@ -354,12 +456,107 @@ namespace KrosPlus
                 text.resizeTextForBestFit = true; text.resizeTextMinSize = 11; text.resizeTextMaxSize = 17;
                 Label(row.transform, Pct(o.Win), 22, TextAnchor.MiddleRight, best ? Color.white : Ink, Wide / 2f - 40f, 0, 60, 28, title: true);
                 if (o.Yours) Label(row.transform, "played", 14, TextAnchor.MiddleRight, Gold, Wide / 2f - 92f, 0, 50, 20);
-                OnPointer(row.gameObject, () => ShowBadges(o), ClearBadges);
+                OnPointer(row.gameObject, () => hover = o, () => { if (hover == o) hover = null; });
                 y -= ChoiceH;
             }
         }
 
         const float ChoiceH = 40f;
+
+        // ---- a turn in steps ---------------------------------------------------------------
+
+        // A die, a drawn card or a shown Dofus cuts a turn in two: what was chosen before it was known, and after. The card
+        // shows the turn from top to bottom: the choice, what it told, the next choice. The step that the replay is at has
+        // all its choices, the others only what was played, and a click on them goes there.
+
+        const float StepH = 28f, NewsH = 58f;
+
+        static List<(int Seq, int End, Moment Of)> StepsOf(Moment m) =>
+            ReviewRunner.Plan.Where(d => d.Turn == m.Turn).Select(d => (d.Seq, d.End, ReviewRunner.Moments.FirstOrDefault(x => x.Seq == d.Seq))).ToList();
+
+        static List<Option> Three(Moment m)
+        {
+            var all = Few(m);
+            var some = all.Where(o => !o.Yours).Take(3).ToList();
+            return all.Where(o => o.Yours || some.Contains(o)).ToList();
+        }
+
+        static float StepsHeight(List<(int Seq, int End, Moment Of)> steps, Moment m) =>
+            steps.Sum(s => StepH + (s.Of == m ? ChoiceH * Three(m).Count : ChoiceH)) + NewsH * (steps.Count - 1);
+
+        void Steps(List<(int Seq, int End, Moment Of)> steps, Moment m, float y)
+        {
+            for (int i = 0; i < steps.Count; i++)
+            {
+                var s = steps[i];
+                bool here = s.Of == m;
+                var ink = here ? Color.white : Dim;
+                Badge(momentBody, (i + 1).ToString(), here ? new Color(0.13f, 0.45f, 0.95f) : new Color(0.3f, 0.35f, 0.5f), -Wide / 2f + 12f, y - StepH / 2f, 24f);
+                Label(momentBody, i == 0 ? "FIRST" : "THEN, KNOWING THAT", 16, TextAnchor.MiddleLeft, ink, 16f, y - StepH / 2f, Wide - 32f, StepH, title: true);
+                if (s.Of != null && (s.Of.Bad || s.Of.Good)) Badge(momentBody, s.Of.Mark, MarkColor(s.Of.Mark), Wide / 2f - 14f, y - StepH / 2f, 26f);
+                y -= StepH;
+                if (here) { var few = Three(m); Rows(few, y); y -= ChoiceH * few.Count; }
+                else
+                {
+                    var row = Box(momentBody, new Color(1f, 1f, 1f, 0.05f), 0, y - ChoiceH / 2f, Wide, ChoiceH - 4f);
+                    var yours = s.Of?.YourOption;
+                    var text = Label(row.transform, s.Of == null ? "Not judged yet" : yours?.Text(ReviewRunner.Me) ?? "", 17, TextAnchor.MiddleLeft, Dim, -59f, 0, Wide - 138f, ChoiceH - 5f);
+                    text.resizeTextForBestFit = true; text.resizeTextMinSize = 11; text.resizeTextMaxSize = 17;
+                    if (s.Of != null)
+                    {
+                        Label(row.transform, Pct(s.Of.Yours), 22, TextAnchor.MiddleRight, Dim, Wide / 2f - 40f, 0, 60, 28, title: true);
+                        Label(row.transform, "played", 14, TextAnchor.MiddleRight, Dim, Wide / 2f - 92f, 0, 50, 20);
+                        row.raycastTarget = true;
+                        var to = s.Of;
+                        var b = row.gameObject.AddComponent<Button>();
+                        b.navigation = new Navigation { mode = Navigation.Mode.None };
+                        b.onClick.AddListener(() => GoTo(to));
+                    }
+                    y -= ChoiceH;
+                }
+                if (i + 1 < steps.Count) { News(s, steps[i + 1].Seq, y - NewsH / 2f); y -= NewsH; }
+            }
+        }
+
+        static readonly Dictionary<int, Sprite> arts = new Dictionary<int, Sprite>();
+
+        // The picture of a card that is played. A Seed is planted without a card of the hand, but it has one.
+        static Sprite Art(ToldPlay play)
+        {
+            if (play == null) return null;
+            int id = play.Id > 0 ? play.Id : Sim.Registry.IdOf(play.Card);
+            if (id <= 0) return null;
+            if (arts.TryGetValue(id, out var art) && art != null) return art;
+            try { art = Tracker.Card((uint)id)?.LoadIllustrationImmediate(); }
+            catch (Exception e) { Debug.LogWarning("[KrosPlus] review picture: " + e.Message); }
+            return arts[id] = art;
+        }
+
+        // Between two steps: the picture of the card, what it told, and what that was worth.
+        void News((int Seq, int End, Moment Of) s, int next, float y)
+        {
+            var strip = Box(momentBody, new Color(0.16f, 0.2f, 0.42f, 0.9f), 0, y, Wide, NewsH - 8f);
+            string said = Learned.Text(ReviewRunner.Learned.Where(l => l.Seq >= s.End && l.Seq < Math.Max(next, s.End + 1)), ReviewRunner.Me);
+            var card = s.Of?.YourOption?.Plays.LastOrDefault();
+            float left = 10f;
+            var art = Art(card);
+            if (art != null)
+            {
+                var img = Node("Card", strip.transform).AddComponent<Image>();
+                img.sprite = art; img.preserveAspect = true; img.raycastTarget = false;
+                Place(img.gameObject, -Wide / 2f + 32f, 0, 52f, NewsH - 14f);
+                left = 66f;
+            }
+            if (said == "") said = "Luck decided how it went.";
+            if (card != null && !said.StartsWith(card.Card)) said = card.Card + ": " + char.ToLowerInvariant(said[0]) + said.Substring(1);
+            bool worth = s.Of != null && Math.Abs(s.Of.PlayLuck) >= 0.005;
+            float right = worth ? 96f : 10f;
+            var t = Label(strip.transform, said, 17, TextAnchor.MiddleLeft, Gold, (left - right) / 2f, 0, Wide - left - right, NewsH - 12f);
+            t.resizeTextForBestFit = true; t.resizeTextMinSize = 12; t.resizeTextMaxSize = 17;
+            if (!worth) return;
+            Label(strip.transform, Points(s.Of.PlayLuck), 22, TextAnchor.MiddleRight, s.Of.PlayLuck > 0 ? new Color(0.45f, 0.95f, 0.7f) : new Color(1f, 0.55f, 0.5f), Wide / 2f - 46f, 7f, 72, 28, title: true);
+            Label(strip.transform, "luck", 13, TextAnchor.MiddleRight, Dim, Wide / 2f - 46f, -13f, 72, 18);
+        }
 
         static List<Option> Few(Moment m)
         {
@@ -376,35 +573,64 @@ namespace KrosPlus
             On(EventTriggerType.PointerExit, exit);
         }
 
-        static string Reason(Moment m)
+        // A turn without a mark.
+        static string Plain(Moment m)
+        {
+            var bot = m.BestOption;
+            int less = bot == null ? 0 : (int)Math.Round(100 * (bot.Win - m.Yours));
+            if (bot == null) return "The bot found nothing else to do.";
+            if (less <= 0) return "The bot found nothing better than your play.";
+            return "The bot's first choice looks " + less + (less == 1 ? " point" : " points") + " better" + (m.Mark == "=" ? ", but a closer look did not confirm it." : ": too little to matter.");
+        }
+
+        // luckShown: the card says already what the dice and cards of the play were worth.
+        static string Reason(Moment m, bool luckShown)
         {
             var t = "";
             if (m.Mark == "??" || m.Mark == "?") t = MarkName(m.Mark) + ": your chance to win went from " + Pct(m.Best) + " to " + Pct(m.Yours) + ".";
             else if (m.Mark == "!!") t = "Brilliant: " + Pct(m.Yours) + ", where the bot found nothing better than " + Pct(m.BestOption?.Win ?? m.Best) + ".";
-            else t = "Great: the only good play. " + Pct(m.Yours) + ", and no other idea comes near.";
+            else if (m.Mark == "!") t = "Great: the only good play. " + Pct(m.Yours) + ", and no other idea comes near.";
+            else t = Plain(m);
             if (m.Checked) t += " The difference is " + Math.Round(100 * m.Gap) + " points, give or take " + Math.Round(200 * m.GapError) + ".";
             if (m.Why != "") t += "\n" + m.Why;
             if (m.Then == "missed") t += "\nThe enemy did not profit from it: by your next turn your chance was back.";
             else if (m.Then == "paid") t += "\nThe enemy profited: your chance had not come back by your next turn.";
             var luck = new List<string>();
             if (m.Drawn != "" && Math.Abs(m.DrawLuck) >= 0.005) luck.Add("drawing " + m.Drawn + " " + Points(m.DrawLuck));
-            if (Math.Abs(m.PlayLuck) >= 0.005) luck.Add("the dice and cards of the play " + Points(m.PlayLuck));
+            if (!luckShown && Math.Abs(m.PlayLuck) >= 0.005) luck.Add("the dice and cards of the play " + Points(m.PlayLuck));
             if (Math.Abs(m.CameLuck) >= 0.005) luck.Add(m.CameBy + " as the enemy's turn ended " + Points(m.CameLuck));
             if (Math.Abs(m.EndedLuck) >= 0.005) luck.Add(m.EndedBy + " as your turn ended " + Points(m.EndedLuck));
             if (luck.Count > 0) t += "\n<color=#a8b5db>Luck, in points: " + string.Join(", ", luck) + "</color>";
             return t;
         }
 
-        // A marked play: the choices and the reason.
-        void Tell(Moment m)
+        // A play: the choices and the reason.
+        // away: the replay is in another turn by now, so the title says which, and a line whose play this is.
+        void Tell(Moment m, bool away)
         {
-            var label = Label(momentBody, Reason(m), 17, TextAnchor.UpperLeft, Ink, 0, 0, MomentW - 44f, 1000);
-            float text = Mathf.Min(220f, label.preferredHeight + 6f);
-            Tall(28f + 40f + ChoiceH * Few(m).Count + 8f + text);
+            float under = away ? 28f : 0f;
+            var steps = m.Parts > 1 ? StepsOf(m) : null;
+            if (steps != null && (steps.Count < 2 || steps.All(s => s.Of != m))) steps = null;
+            // A turn in steps is tall enough without the general words.
+            var label = Label(momentBody, Reason(m, steps != null && steps[steps.Count - 1].Of != m) + (every && steps == null ? HowTo() : ""), 17, TextAnchor.UpperLeft, Ink, 0, 0, MomentW - 44f, 1000);
+            float text = Mathf.Min(steps != null ? 170f : every ? 330f : 220f, label.preferredHeight + 6f);
+            Tall(28f + 40f + under + (steps != null ? StepsHeight(steps, m) : ChoiceH * Few(m).Count) + 8f + text);
             Place(label.gameObject, 0, -Top + text / 2f, Wide, text);
             label.resizeTextForBestFit = true; label.resizeTextMinSize = 12; label.resizeTextMaxSize = 17;
-            Title(Heading(m) + ": " + MarkName(m.Mark).ToUpperInvariant(), m.Mark);
-            Rows(m);
+            string verdict = m.Bad || m.Good ? MarkName(m.Mark) : Pct(m.Yours) + " to win";
+            // Of a turn in steps: from the first choice to the last, and each step has its own mark.
+            if (steps != null && !(away && (m.Bad || m.Good)))
+            {
+                var judged = steps.Where(s => s.Of != null).Select(s => Pct(s.Of.Yours)).ToList();
+                verdict = (judged[0] == judged[judged.Count - 1] ? judged[0] : judged[0] + " → " + judged[judged.Count - 1]) + " to win";
+            }
+            if (away)
+            {
+                Title(NowHeading(), "");
+                Label(momentBody, (steps != null ? "Your last turn, turn " : "Your last play, in turn ") + m.Turn + ": " + verdict.ToLowerInvariant(), 17, TextAnchor.MiddleLeft, Gold, 0, Top - 50f, Wide, 24);
+            }
+            else Title((m.Turn != Replayer.Turn ? "YOUR LAST " : "") + "TURN " + m.Turn + ": " + verdict.ToUpperInvariant(), steps != null ? "" : m.Mark);
+            if (steps != null) Steps(steps, m, Top - 40f - under); else Rows(Few(m), Top - 40f - under);
         }
 
         // ---- on the board ------------------------------------------------------------------
@@ -426,24 +652,40 @@ namespace KrosPlus
             for (int i = 0; i < o.Plays.Count; i++)
             {
                 var m = o.Plays[i];
-                if (m.X >= 0) badges.Add(BoardBadge((i + 1).ToString(), new Color(0.13f, 0.45f, 0.95f), m.X, m.Y));
-                if (m.AtY >= 0) badges.Add(BoardBadge((i + 1).ToString(), new Color(0.85f, 0.2f, 0.5f), m.AtX >= 0 ? m.AtX : 4.5f, m.AtY));
+                if (m.X >= 0) badges.Add(BoardBadge((i + 1).ToString(), new Color(0.13f, 0.45f, 0.95f), m.X, m.Y, Art(m)));
+                if (m.AtY >= 0) badges.Add(BoardBadge((i + 1).ToString(), m.Id == 0 ? new Color(0.13f, 0.45f, 0.95f) : new Color(0.85f, 0.2f, 0.5f), m.AtX >= 0 ? m.AtX : 4.5f, m.AtY, Art(m)));
             }
             // Two on one cell stand side by side.
             for (int i = 0; i < badges.Count; i++)
             {
-                int before = 0;
-                for (int k = 0; k < i; k++) if (badges[k].name == badges[i].name) before++;
-                badges[i].transform.GetChild(0).localPosition = new Vector3(before * 34f, 0, 0);
+                float before = 0;
+                for (int k = 0; k < i; k++) if (badges[k].name == badges[i].name) before += badges[k].transform.Find("Picture") != null ? ArtSize + 4f : 42f;
+                foreach (Transform part in badges[i].transform) part.localPosition += new Vector3(before, 0, 0);
             }
             PlaceBadges();
         }
 
-        GameObject BoardBadge(string text, Color color, float x, float y)
+        const float ArtSize = 64f;                       // as wide as half a cell: pictures on neighbours do not overlap
+
+        // A number or a mark on a cell, over the picture of the card when there is one, framed in the same colour.
+        GameObject BoardBadge(string text, Color color, float x, float y, Sprite art = null)
         {
             var go = Node(x.ToString(CultureInfo.InvariantCulture) + ";" + y.ToString(CultureInfo.InvariantCulture), canvasRoot.transform);
             Place(go, 0, 0, 10, 10);
-            Badge(go.transform, text, color, 0, 0, 40f);
+            if (art != null)
+            {
+                var frame = Box(go.transform, color, 0, 0, ArtSize, ArtSize);
+                frame.name = "Picture"; frame.raycastTarget = false;
+                var window = Node("Window", frame.transform);
+                Place(window, 0, 0, ArtSize - 6f, ArtSize - 6f);
+                window.AddComponent<RectMask2D>();
+                var img = Node("Card", window.transform).AddComponent<Image>();
+                img.sprite = art; img.raycastTarget = false;
+                // fills the frame, cut at its longer side
+                float fit = (ArtSize - 6f) / Mathf.Min(art.rect.width, art.rect.height);
+                Place(img.gameObject, 0, 0, art.rect.width * fit, art.rect.height * fit);
+            }
+            Badge(go.transform, text, color, 0, art != null ? -ArtSize / 2f + 6f : 0, art != null ? 30f : 40f);
             return go;
         }
 
@@ -479,26 +721,60 @@ namespace KrosPlus
 
         // ---- on the way to a moment --------------------------------------------------------
 
+        // The picture taken when the replay set off, or a dark ground when there is none, with the turn it goes to.
+        void MakeCover()
+        {
+            EnsureCanvas();
+            cover = Node("On the way", canvasRoot.transform);
+            Stretch(cover);
+            coverFade = cover.AddComponent<CanvasGroup>();
+            if (picture != null)
+            {
+                cover.AddComponent<RawImage>().texture = picture;
+                var sign = Node("Sign", cover.transform);
+                Frame(sign).raycastTarget = false;
+                Place(sign, 0, 0, 230, 74);
+                var rt = sign.GetComponent<RectTransform>();
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f); rt.anchoredPosition = new Vector2(0f, -120f);
+                coverTitle = Label(sign.transform, "", 26, TextAnchor.MiddleCenter, titleColor, 0, 0, 210, 34, title: true);
+                coverAt = Label(sign.transform, "", 14, TextAnchor.MiddleCenter, Ink, 0, -19, 210, 20);
+            }
+            else
+            {
+                cover.AddComponent<Image>().color = new Color(0.03f, 0.05f, 0.14f, 1f);
+                coverTitle = Label(cover.transform, "", 44, TextAnchor.MiddleCenter, titleColor, 0, 20, 900, 70, title: true);
+                coverAt = Label(cover.transform, "", 24, TextAnchor.MiddleCenter, Ink, 0, -40, 900, 40);
+            }
+        }
+        Text coverTitle;
+
         void ShowCover(bool on)
         {
-            if (on && cover == null)
+            if (on && cover == null && !leaving && looked) { goingSince = Time.unscaledTime; MakeCover(); }
+            if (cover != null && on)
             {
-                EnsureCanvas();
-                if (!looked) return;
-                cover = Node("On the way", canvasRoot.transform);
-                Stretch(cover);
-                cover.AddComponent<Image>().color = new Color(0.03f, 0.05f, 0.14f, 0.93f);
-                Label(cover.transform, GoingToWatch ? "OPENING THE REPLAY" : "GOING TO TURN " + goingTo, 44, TextAnchor.MiddleCenter, titleColor, 0, 40, 900, 70, title: true);
-                coverAt = Label(cover.transform, "", 24, TextAnchor.MiddleCenter, Ink, 0, -20, 900, 40);
-                coverStop = Btn(cover.transform, "STOP HERE", 0, -90, 180, 46, () => { asked = null; Replayer.TogglePause(); }, 19).GetComponentInParent<Button>().gameObject;
-            }
-            else if (!on && cover != null) { Destroy(cover); cover = null; }
-            if (cover != null)
-            {
+                coverFade.alpha = 1f;
+                coverFade.blocksRaycasts = true;
                 cover.transform.SetAsLastSibling();
-                bool there = Replayer.Active && Replayer.Jumping;
-                coverAt.text = there ? "Now at turn " + Math.Max(Replayer.Turn, 0) : GoingToWatch ? "" : "The replay starts again";
-                if (coverStop.activeSelf != there) coverStop.SetActive(there);
+                if (player != null) player.transform.SetAsLastSibling();
+                if (every && momentPanel != null) momentPanel.transform.SetAsLastSibling();
+                bool opening = GoingToWatch;
+                coverTitle.text = opening ? "OPENING THE REPLAY" : "TURN " + goingTo;
+                // Most ways are too short to read anything.
+                bool slow = !opening && Time.unscaledTime - goingSince > 1.5f;
+                coverAt.text = opening ? "" : !slow ? (goingToEnemy ? "the enemy's turn" : "your turn") : Replayer.Active && Replayer.Turn > 0 ? "now at turn " + Replayer.Turn : "from the start of the match";
+                coverTitle.rectTransform.anchoredPosition = new Vector2(0f, picture == null ? 20f : 9f);
+            }
+            else if (cover != null && !leaving)
+            {
+                coverFade.blocksRaycasts = false;
+                coverFade.alpha -= Time.unscaledDeltaTime / 0.35f;
+                if (coverFade.alpha <= 0f)
+                {
+                    Destroy(cover); cover = null;
+                    if (picture != null) Destroy(picture);
+                    picture = null;
+                }
             }
             // A turn a second would be noisy.
             if (on != quiet && OmgMain.AudioManager != null)

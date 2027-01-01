@@ -189,6 +189,34 @@ public class SimRulesTests
         Assert.Equal(0, g.Winner);
     }
 
+    // Recorded: Remington Smisse ran up to the Dofus and did not shoot; Kokoko went to the enemy and fought it there.
+    [Fact]
+    public void A_minion_that_charges_does_not_shoot()
+    {
+        var g = Ready();
+        var far = Put(g, 0, "Kokoko", 5, 1);
+        var near = Put(g, 0, "Kokoko", 1, 3);
+        var foe = Put(g, 1, "Maine Goon", 3, 3);
+        Assert.Equal(2, g.RangeOf(far));
+        int life = g.Dofus[1][1].Life;
+        g.Charge(far, 2); g.Charge(near, 2);
+        Assert.Equal((new Cell(7, 1), life), (far.Cell, g.Dofus[1][1].Life));
+        Assert.Equal(new Cell(2, 3), near.Cell);
+        Assert.Equal((-1, 2), (near.Life, foe.Life));                                // both struck
+    }
+
+    [Fact]
+    public void Nomekop_Wodly_brings_cats_above_and_below_only()
+    {
+        var g = Ready();
+        Put(g, 1, "Nun", 1, 2);
+        int before = g.Minions.Count;
+        Play(g, "Nomekop Wodly", new Cell(1, 1));
+        Assert.Equal(before + 2, g.Minions.Count);
+        Assert.NotNull(g.MinionAt(1, 0));
+        Assert.Null(g.MinionAt(2, 1));
+    }
+
     [Fact]
     public void A_minion_waits_a_turn_then_walks_its_movement()
     {

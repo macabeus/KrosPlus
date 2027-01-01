@@ -166,7 +166,7 @@ krosplus sim styles part*.json --out sim/DeckStyles.g.cs
 ### How close it is to the real game
 
 `krosplus sim check` plays the matches of your own history again, one recorded play or end of turn at a time, and lists
-where the simulator ends up elsewhere than the server did. On the author's 220 matches all 17,375 steps come out
+where the simulator ends up elsewhere than the server did. On the author's 222 matches all 17,497 steps come out
 exactly as recorded. A name (`--card`) or match ids narrow it down, and `--verbose` shows each difference. Luck and
 hidden cards are taken from the recording where it shows them. This checks only cards that were played in those
 matches: every collectible card was played at least once, but some star levels never were and follow their text, and comments with
@@ -205,7 +205,10 @@ in the game. The code is in `sim/Review`:
 | `!` great | as good as the best idea, and every other idea 10 points or more worse |
 
 The reason given is counted, not guessed: what differed by the end of the next turn in those simulated matches
-(`Facts`). Luck is what a draw, a die or a card effect was worth against the average of all that could
+(`Facts`). A turn is judged in steps: each play that told the player something new ends one. That is a drawn card, a die, a shown Dofus, or
+anything that luck decided: `Recording.ByLuck` plays the card again with other dice, and if the board or the hand comes out
+otherwise, it was luck (Green Larva's row, Nomekop Wodly's cats, but not Celestial Moogrr's Moogrroons, always the same). No list of
+cards is needed for that; `Learned` has one only for the words. Luck is what a draw, a die or a card effect was worth against the average of all that could
 have come, the dice thrown as either turn ends included (Arty Romi, or the Comen Goe that dies in a fight: the same
 end of turn is played with the dice that fell and with others); over 24 matches it averages out near 0, as it should. The chances are those of bot against bot, and
 an idea the bot does not find is not missed by it: a mark is a reason to look, not a proof.

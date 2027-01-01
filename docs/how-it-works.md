@@ -117,6 +117,20 @@ write its state file, which keeps a live match's state for a reconnection.
 Only the match's own messages are replayed: rank, quest, chat and reward messages are left out, and
 the end-of-match result handlers are emptied, as for a spectator.
 
+**Going to another moment** (`ReplayJump.cs`): the messages in between are played with `ScriptManager.Reconnection`
+on, the game's own switch for catching up after a lost connection: its scripts then leave out what only shows and keep
+what lasts. Two kinds of script do nothing in that mode although they last: moves (`PutInPlace` sets the minion down)
+and blocked rows (their message is played as usual). The game cannot take back what it has shown, so to go back the
+fight state starts again from the first message, on a new `ReplayConnection`, without passing the menu
+(`ReplayRestart.cs`): only the board and the fight's screen are built again; sounds, scenery, card data and music stay
+loaded, and there is no loading screen or entrance (the entrance may only be skipped once the new board's tiles are parked below it, or they stay there). If that fails, the game loads the match as usual. The game takes one
+step per frame, and drawing takes most of a frame, so on the way only every tenth frame is drawn
+(`OnDemandRendering`), and the game's cleaning up after each turn waits (`MemoryManager.Pause`). The game stops
+an effect after 8 seconds of game time, which pass in an instant at this speed while a picture still loads, so that
+limit is put off. On arrival the board and the hands are compared with the game's own books, which do not depend on
+scripts; if they differ, or if the way gets stuck, this match is played with all its animations instead, at 30 times
+the speed. The log has a line for each jump. A picture of the board covers the way, muted, and fades into the new board.
+
 **Hidden cards in replays** (`ReplayHidden.cs`): a card keeps its instance id all match, so a card
 the opponent plays or reveals later is known from the moment they hold it. A card made during the match
 (a Loot, a Curse, an Orb) moves out of the hand without a name, so its play names it. Some saved messages also
@@ -135,9 +149,7 @@ counted from the messages just saved (`sim/Review/MatchStats.cs`). **REPLAY** pr
 goes on, and is saved in the history. In the game's Mono every new object takes a lock that all threads share and
 `Vector<T>` is not accelerated (`Vector4` is), so the simulator uses its look-ahead copies again (`Game.Borrow`) and `Net` has a
 path for each; measure changes to them there and not on .NET. It reads only finished matches from the file, and stops when a match
-starts. To go to a moment the replay plays the messages before it at full speed, muted, behind a cover; the
-game cannot take back what it has shown, so to go back the replay is closed and started again from the
-menu. The numbers on the board are placed with the game's own cell positions, which also turn the board for the second player.
+starts. The numbers on the board are placed with the game's own cell positions, which also turn the board for the second player.
 
 ## The UI
 

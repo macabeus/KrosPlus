@@ -732,6 +732,10 @@ namespace KrosPlus.Sim
             }
         }
 
+        /// <summary>The next Advance is a charge: the minion runs, and fights only what is right before it, whatever its range
+        /// (recorded: Kokoko and Remington Smisse with All or Nothing).</summary>
+        bool charging;
+
         /// <summary>The minion that walks now. What it turns into has walked too (recorded: Alpha Boowolf).</summary>
         Minion walker;
 
@@ -742,9 +746,11 @@ namespace KrosPlus.Sim
         /// </summary>
         protected virtual void Advance(Minion m, int steps, string label = null)
         {
+            bool rush = charging;
+            charging = false;
             for (int guard = 0; m.Alive && Winner == null && guard < 40; guard++)
             {
-                int p = m.Owner, d = Direction(p), reach = RangeOf(m);
+                int p = m.Owner, d = Direction(p), reach = rush ? 1 : RangeOf(m);
                 var (target, dist) = FirstEnemyAhead(m, reach);
                 // recorded (a Lebolas behind a stunned Betty Boops): nobody shoots past a minion of its own side
                 bool Clear(int upTo) { for (int c = m.Col + d; c != upTo; c += d) if (Grid.Has(c, m.Row)) return false; return true; }

@@ -9,7 +9,7 @@ namespace KrosPlus.Sim.Cards
     {
         const string Bow = "bow_meow";
         static readonly string[] DiceCards = { "Bow Meow Die", "Die Alright", "Ecaflip Die", "Loaded Die", "Feline Leap" };
-        static readonly string[] NomekopPool = { "Chafer Bow Meow", "Chestnut Bow Meow", "Mumbow Meow Jumble", "Golden Bow Meow", "Maine Goon", "Serval Bow Meow" };
+        static readonly string[] NomekopPool = { "Chafer Bow Meow", "Chestnut Bow Meow", "Mumbow Meow Jumble", "Golden Bow Meow", "Maine Goon", "Serval Bow Meow", "Milk Bow Meow" };
 
         // An 'X OR Y' effect: True for the first option.
         static bool D2(Game game, string name) => game.RollDie(2, name) == 1;
@@ -75,13 +75,7 @@ namespace KrosPlus.Sim.Cards
         static void Nomekop(Game game, PlayCtx ctx)
         {
             var me = ctx.Minion;
-            var d = Game.Direction(ctx.Player);
-            var done = 0;
-            foreach (var cell in new[] { new Cell(me.Col, me.Row + 1), new Cell(me.Col, me.Row - 1), new Cell(me.Col + d, me.Row), new Cell(me.Col - d, me.Row) })
-            {
-                if (done == 2) break;
-                if (game.Summon(ctx.Player, game.Rng.Choice(NomekopPool), cell) != null) done++;
-            }
+            foreach (int r in new[] { 1, -1 }) game.Summon(ctx.Player, game.Rng.Choice(NomekopPool), new Cell(me.Col, me.Row + r));
         }
 
         static void PersianDeath(Game game, Minion me, Source killer)
@@ -226,7 +220,7 @@ namespace KrosPlus.Sim.Cards
             "Milk Bow Meow: -1 AP on every MINION card with the tag 'bow_meow' in its owner's hand (Black Bow Meow tokens included, the 8 AP spell named 'Bow Meow' excluded). Several Milk Bow Meows add up. Never seen in a log.",
             "Grany: +1 AR (armor) to another allied Bow Meow that is played, summoned OR created by a transformation (Transcatmation, Golden Bow Meow's replacement). Whether transformations count is not known; counting them is the generous reading.",
             "Wild Bow Meow: exchanges BASE MP (permanent buffs included, auras not) with the chosen minion of either side; the exchange is mandatory when another minion is on the board. A wall that receives MP keeps its WALL keyword and starts to walk.",
-            "Nomekop Wodly: the 2 'Bow Meows' are Black Bow Meows. Cells are tried in this order: row above, row below, cell in front, cell behind; fewer than 2 free cells means fewer cats.",
+            "Nomekop Wodly: each of the 2 'Bow Meows' is a random one of its family. They come on the cells above and below it only (recorded: one of them taken, one cat); which ones can come beyond those recorded (Maine Goon, Chestnut, Milk) is a guess.",
             "Persian: the Black Bow Meow appears on the cell where Persian died.",
             "Attractive Bow Meow: 'attracts 7 cells' is read as: the minion is moved up to 7 cells towards the Dofus of Attractive Bow Meow's owner, on its own row, stopping at the first occupied cell, without fighting; it takes a prism only on the cell where it stops. An enemy attracted to the last column stands in front of your Dofus.",
             "Crook Die: until the end of the player-turn in which it was played, every 6-sided die thrown by its player that shows less than 3 becomes 3 (raised, not re-rolled): Bow Meow Die, Die Alright, Ecaflip Die, Feline Leap, Loaded Die. Not applied to the 2-sided dice used for 'X OR Y' effects (which side it would force is unknown). In the logs an opponent played it twice before a die spell (results 5 and 4), so the raise itself was never observed.",

@@ -606,7 +606,7 @@ namespace KrosPlus
             var fight = OmgMain.FightInfo;
             bool inFight = fight != null && OmgMain.Playground != null && OmgMain.FrontGameUI != null && Ours(fight) && !SafeIsTuto(fight)
                            && ReferenceEquals(fight, Tracker.Fight);
-            try { if (inFight && showTags && Settings.OpponentHand) Faces.Update(fight); else Faces.Clear(); }
+            try { if (inFight && showTags && Settings.OpponentHand && !Replayer.OnTheWay) Faces.Update(fight); else Faces.Clear(); }
             catch (Exception e) { Debug.LogWarning("[KrosPlus] faces: " + e.Message); Faces.Clear(); }
         }
 
@@ -735,6 +735,7 @@ namespace KrosPlus
             var fight = OmgMain.FightInfo;
             if (fight == null || OmgMain.Playground == null || OmgMain.FrontGameUI == null || !Ours(fight) || SafeIsTuto(fight)) return;
             if (!ReferenceEquals(fight, Tracker.Fight)) return;
+            if (Replayer.Jumping) return;                    // a picture of the board covers it
             try { if (showTags) DrawOpponentTags(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] tags: " + e.Message); }
             try { if (Settings.OpponentInfo) DrawAiNote(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] ai note: " + e.Message); }
             try { if (Settings.CardTracker) DrawHandSizes(fight); } catch (Exception e) { Debug.LogWarning("[KrosPlus] hand sizes: " + e.Message); }

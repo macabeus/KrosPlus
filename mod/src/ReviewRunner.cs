@@ -39,6 +39,31 @@ namespace KrosPlus
         public static int Me => Result?.Me ?? me;
         static volatile int me;
 
+        static volatile List<Learned> learned = new List<Learned>();
+        static long learnedOf;
+        /// What the dice, draws and Dofus of the match told the player; empty until it is read.
+        public static List<Learned> Learned => learned;
+
+        static void ReadLearned(long match)
+        {
+            if (learnedOf == match) return;
+            learnedOf = match;
+            learned = new List<Learned>();
+            new Thread(() =>
+            {
+                try
+                {
+                    using (var db = HistoryDb.Open(readOnly: true))
+                    {
+                        int mine = Convert.ToInt32(db.Scalar("SELECT my_index FROM matches WHERE id = ?", match) ?? 0L);
+                        var all = Sim.Review.Learned.Of(db.Query("SELECT seq, json FROM messages WHERE match_id = ? AND json LIKE '%\"events\"%' ORDER BY seq", match).Select(x => (Convert.ToInt32(x[0]), (string)x[1])), mine);
+                        if (learnedOf == match) learned = all;
+                    }
+                }
+                catch (Exception e) { Debug.LogWarning("[KrosPlus] review, what was learned: " + e.Message); }
+            }) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "match review" }.Start();
+        }
+
         /// The saved review of a match, if there is one.
         static bool Load(long match)
         {
@@ -61,6 +86,7 @@ namespace KrosPlus
         /// Shows the saved review, or makes it.
         public static void Start(long match)
         {
+            ReadLearned(match);
             if (MatchId == match && Error == null || Load(match)) return;
             Stop();
             MatchId = match;

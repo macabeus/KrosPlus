@@ -600,6 +600,10 @@ namespace KrosPlus
             var b = go.GetComponent<Button>();
             b.onClick.AddListener(() => onClick());
             b.interactable = true;
+            // Not selected by a click: it would stay lit, and Space, the pause key, would press it again.
+            b.navigation = new Navigation { mode = Navigation.Mode.None };
+            // A paused replay stops the game's time, and the light of a button with it.
+            foreach (var a in go.GetComponentsInChildren<Animator>(true)) a.updateMode = AnimatorUpdateMode.UnscaledTime;
             if (text == null) text = Label(go.transform, label, size, TextAnchor.MiddleCenter, Color.white, 0, 0, w, h, title: true);
             else
             {

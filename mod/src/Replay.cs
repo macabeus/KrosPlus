@@ -6,6 +6,10 @@
 // kept in memory and dropped. The real connection stays open in the background (chat, friends),
 // and is put back as soon as the replay ends. No server, no hosts file, nothing sent.
 //
+// Going to another moment (JumpTo) plays what lies between in the way the game catches up with a match after a lost
+// connection: its scripts then only do what lasts (ReplayJump.cs). The game cannot take back what it has shown, so to
+// go back the match starts again from its first message, without passing the menu.
+//
 // The player's own mulligan choice, saved as the command the game sent, is shown by marking the
 // chosen cards in the mulligan screen before the server's answer replaces them.
 
@@ -40,7 +44,7 @@ namespace KrosPlus
         public bool Sent;        // sent by the game (the mulligan choice): shown, never delivered
     }
 
-    public static class Replayer
+    public static partial class Replayer
     {
         public static bool Active { get; private set; }
         public static long MatchId { get; private set; }
@@ -49,8 +53,6 @@ namespace KrosPlus
         public static int Turn => conn != null ? conn.Turn : 0;
         /// The number of the last message given to the game.
         public static int Seq => conn != null ? conn.Seq : 0;
-        /// On its way to a moment of the match (JumpTo).
-        public static bool Jumping => stopAt > 0;
         public static int LastTurn { get; private set; }
         public static string Error { get; private set; }
         public static DeckCards Deck { get; private set; }   // the replayed match's deck, for the overlay
@@ -59,12 +61,6 @@ namespace KrosPlus
         static ReplayConnection conn;
         static ChatOccupation occupation;
         static float startedAt;
-
-        static int stopAt;               // the message the replay stops in front of, 0: none
-        static long again;               // the match to open again from the menu, to go back in it
-        static int againAt;
-        static float againSince;
-        const float JumpSpeed = 30f;
 
         public static readonly float[] Speeds = { 1f, 2f, 4f };
 
@@ -83,24 +79,14 @@ namespace KrosPlus
                 if (messages.Count == 0 || !(messages[0].Message is GameStartedEvent)) { Error = "This match cannot be replayed."; return false; }
                 LastTurn = messages.Max(m => m.Turn);
                 Deck = SavedDeck(matchId);
-                try { ReplayHidden.Load(matchId, messages); }
-                catch (Exception e) { ReplayHidden.Clear(); Debug.LogWarning("[KrosPlus] replay hidden cards: " + e.Message); }
-
-                var go = new GameObject("KrosPlus replay connection");
-                UnityEngine.Object.DontDestroyOnLoad(go);
-                conn = go.AddComponent<ReplayConnection>();
-                conn.Init(messages);
+                FindTurns(messages);
 
                 occupation = MainStateMachine.Instance.CurrentState.ChatOccupation;
-                Active = true;
+                if (MatchId != matchId) byHand = false;
                 MatchId = matchId;
-                Paused = false;
                 SetSpeed(1f);
-                startedAt = Time.unscaledTime;
-                OmgMain.Connection = conn;      // the fight's frames are created on this connection
-                var state = MainStateMachine.Instance.Goto<ReplayFightState>();
-                state.gameObject.name = nameof(FightState);   // the music follows the state name
-                conn.Play();
+                FightObjectMovedExecutor.Instance.OnAfterMove += PutInPlace;
+                Open(messages);
                 Debug.Log("[KrosPlus] replaying match " + matchId + " (" + messages.Count + " messages)");
                 return true;
             }
@@ -111,6 +97,32 @@ namespace KrosPlus
                 Finish();
                 return false;
             }
+        }
+
+        // The match from its first message on.
+        static void Open(List<SavedMessage> messages)
+        {
+            try { ReplayHidden.Load(MatchId, messages); }
+            catch (Exception e) { ReplayHidden.Clear(); Debug.LogWarning("[KrosPlus] replay hidden cards: " + e.Message); }
+            var go = new GameObject("KrosPlus replay connection");
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            Drop(conn);
+            conn = go.AddComponent<ReplayConnection>();
+            conn.Init(messages);
+            Active = true;
+            Paused = false;
+            startedAt = Time.unscaledTime;
+            OmgMain.Connection = conn;      // the fight's frames are created on this connection
+            var state = MainStateMachine.Instance.Goto<ReplayFightState>();
+            state.gameObject.name = nameof(FightState);   // the music follows the state name
+            conn.Play();
+        }
+
+        static void Drop(ReplayConnection old)
+        {
+            if (old == null) return;
+            old.Stop();
+            UnityEngine.Object.Destroy(old.gameObject, 10f);   // frames still unregister from it while the fight unloads
         }
 
         public static List<SavedMessage> Load(long matchId)
@@ -181,36 +193,10 @@ namespace KrosPlus
         public static void TogglePause()
         {
             if (!Active) return;
+            if (Jumping) { StopOnTheWay(); return; }
             stopAt = 0;
             Paused = !Paused;
             Time.timeScale = Paused ? 0f : Speed;
-        }
-
-        /// Takes the replay to just before a message and pauses there. Forward it plays what lies between at full speed; the
-        /// game cannot undo what it has shown, so to go back the replay starts again.
-        public static void JumpTo(int seq, Action leave)
-        {
-            if (!Active || seq <= 0) return;
-            if (conn.Seq < seq)
-            {
-                stopAt = seq;
-                Paused = false;
-                return;
-            }
-            (again, againAt, againSince) = (MatchId, seq, Time.unscaledTime);
-            leave();
-        }
-        /// The replay is closed and will open again: something should cover the menu.
-        public static bool Reopening => again != 0;
-
-        // The next message is the one to stop in front of, and the game has shown all before it.
-        internal static bool StopHere(int seq)
-        {
-            if (stopAt == 0 || seq < stopAt) return false;
-            stopAt = 0;
-            Paused = true;
-            Time.timeScale = 0f;
-            return true;
         }
 
         public static ChatOccupation Occupation => occupation ?? ChatOccupation.Idle;
@@ -234,14 +220,11 @@ namespace KrosPlus
             if (real != null && !ReferenceEquals(OmgMain.Connection, real)) OmgMain.Connection = real;
             Time.timeScale = 1f;
             Paused = false;
-            stopAt = 0;
+            EndJump();
+            FightObjectMovedExecutor.Instance.OnAfterMove -= PutInPlace;
             ReplayHidden.Clear();
-            if (conn != null)
-            {
-                conn.Stop();
-                UnityEngine.Object.Destroy(conn.gameObject, 10f);   // frames still unregister from it while the fight unloads
-                conn = null;
-            }
+            Drop(conn);
+            conn = null;
             if (Active) Debug.Log("[KrosPlus] replay ended");
             Active = false;
         }
@@ -249,16 +232,7 @@ namespace KrosPlus
         // Called every frame by the overlay: leaves the replay if the game went somewhere else.
         public static void Update()
         {
-            if (!Active)
-            {
-                if (again == 0) return;
-                if (Time.unscaledTime - againSince > 30f) { again = 0; return; }
-                if (!(MainStateMachine.Instance.CurrentState is MainMenuState) || Time.unscaledTime - againSince < 1f) return;
-                long id = again;
-                again = 0;
-                if (Start(id)) stopAt = againAt;
-                return;
-            }
+            if (!Active) { OpenAgain(); return; }
             bool lost = real == null || real.status != Status.Connected;
             bool elsewhere = Time.unscaledTime - startedAt > 3f && !(MainStateMachine.Instance.CurrentState is ReplayFightState);
             if (lost || elsewhere)
@@ -268,28 +242,15 @@ namespace KrosPlus
             }
             else if (!Paused)
             {
-                float speed = Jumping ? JumpSpeed : Speed;
+                float speed = Jumping ? JumpSpeed() : Speed;
                 if (Math.Abs(Time.timeScale - speed) > 0.01f) Time.timeScale = speed;
+                if (Jumping) WatchJump();
             }
         }
     }
 
     // FightState as a spectator. It keeps the chat status as it was in the menu, so friends see
     // nothing, and returns to the main menu at the end.
-    public class ReplayFightState : FightState
-    {
-        public ReplayFightState() { IsSpectator = true; }
-
-        public override ChatOccupation ChatOccupation => Replayer.Occupation;
-
-        protected override FightStateMachine SetupFightStateMachine()
-        {
-            var machine = base.SetupFightStateMachine();
-            machine.OnTerminated = Replayer.OnFightTerminated;
-            return machine;
-        }
-    }
-
     // An OmgServerConnection with no network: Unity calls these Awake/Start/Update instead of the
     // base ones, so it never registers itself as the game connection, creates no global frames
     // and sends no heartbeats.
@@ -314,6 +275,10 @@ namespace KrosPlus
         FightInfo fightBefore;
         public int Turn { get; private set; }
         public int Seq { get; private set; }
+        /// The number of the next message, past the last one: int.MaxValue.
+        public int NextSeq => waiting != null ? waiting.Seq : messages != null && next < messages.Count ? messages[next].Seq : int.MaxValue;
+        /// When the last message was in the match, in ms.
+        public long T => next > 0 ? messages[next - 1].T : 0;
         public bool Done => messages != null && next >= messages.Count && waiting == null;
 
         void Awake() { }
@@ -358,7 +323,8 @@ namespace KrosPlus
             if (next >= messages.Count) return;
             // The first message builds the fight; nothing else may arrive before the fight exists,
             // or the fight's still-closed frame would swallow it.
-            if (next == 1 && ReferenceEquals(OmgMain.FightInfo, fightBefore)) return;
+            // After a jump back the fight before is still there, then there is none for a moment.
+            if (next == 1 && (OmgMain.FightInfo == null || ReferenceEquals(OmgMain.FightInfo, fightBefore))) return;
             if (Busy()) { readyAt = -1f; return; }
             var m = messages[next];
             if (Replayer.StopHere(m.Seq)) return;
@@ -373,6 +339,7 @@ namespace KrosPlus
             next++;
             Turn = Math.Max(Turn, m.Turn);
             Seq = m.Seq;
+            Replayer.BeforeMessage(m.Message);
             if (!Handle(m)) { waiting = m; waitingSince = Time.unscaledTime; }
             readyAt = -1f;
         }

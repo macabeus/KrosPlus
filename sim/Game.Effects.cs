@@ -356,6 +356,7 @@ namespace KrosPlus.Sim
         public virtual void Charge(Minion m, int n, string label = null)
         {
             if (!m.Alive || m.Def.Keywords.Contains("wall") || m.Counters.On("stun") || Rooted(m)) return;
+            charging = true;
             Advance(m, n, label);
             charged = m;
             Settle();

@@ -86,6 +86,91 @@ public class SimReviewTests
     }
 
     [Fact]
+    public void What_a_play_told_is_said_in_words()
+    {
+        int die = Registry.IdOf("Die Alright"), nun = Registry.IdOf("Nun");
+        string Message(params Json[] events) => JsonItem.Write(new Json { ["events"] = events.Cast<object>().ToList() });
+        var all = Learned.Of(new[]
+        {
+            (3, "{\"playerIndex\": 1}"),
+            (4, Message(new Json { ["eventType"] = "DICE_THROW", ["relatedTradingCardId"] = die, ["int1"] = 1, ["int2"] = 6, ["int3"] = 1 })),
+            (5, Message(new Json { ["eventType"] = "CARD_MOVED", ["int1"] = 1, ["int3"] = 2, ["int4"] = 1, ["uint1"] = nun }, new Json { ["eventType"] = "CARD_MOVED", ["int1"] = 0, ["int3"] = 2, ["int4"] = 1 })),
+            (6, Message(new Json { ["eventType"] = "FIGHT_OBJECT_MOVED", ["int1"] = 92, ["cellCoord2"] = new Json { ["x"] = 0, ["y"] = 2 } }, new Json { ["eventType"] = "DOFUS_REVEALED", ["int1"] = 92, ["int2"] = 0 })),
+        }, 1);
+        Assert.Equal(new[] { 4, 5, 6 }, all.Select(l => l.Seq));
+        Assert.Equal("Die Alright rolled 6. You drew Nun. The enemy Dofus in row 3 is a fake.", Learned.Text(all, 1));
+        Assert.Equal("", Learned.Text(all.Take(0), 1));
+    }
+
+    static Json Event(string type, string by, params (string, object)[] more)
+    {
+        var e = new Json { ["eventType"] = type, ["relatedTradingCardId"] = by == "" ? 0 : Registry.IdOf(by) };
+        foreach (var (k, v) in more) e[k] = v;
+        return e;
+    }
+    static string Told(params Json[] events) => Learned.Text(Learned.Of(new[] { (1, JsonItem.Write(new Json { ["events"] = events.Cast<object>().ToList() })) }, 0), 0);
+    static Json Coin(string by, int value) => Event("DICE_THROW", by, ("int1", 0), ("int2", value), ("int3", 2));
+    static Json Moved(string card, string by, int of, int from, int to) => Event("CARD_MOVED", by, ("int1", of), ("int3", from), ("int4", to), ("uint1", Registry.IdOf(card)));
+    static Json Cell(int x, int y) => new Json { ["x"] = x, ["y"] = y };
+
+    [Fact]
+    public void A_coin_is_told_as_what_it_did()
+    {
+        Assert.Equal("All or Nothing: your minions charged 2 cells.", Told(Coin("All or Nothing", 1)));
+        Assert.Equal("All or Nothing: your minions moved back 2 cells.", Told(Coin("All or Nothing", 2)));
+        Assert.Equal("Roll Again drew 1 card: Nun.", Told(Coin("Roll Again", 2), Moved("Nun", "Roll Again", 0, 2, 1)));
+        Assert.Equal("Roll Again drew 2 cards: Nun and Bat.", Told(Coin("Roll Again", 1), Moved("Nun", "Roll Again", 0, 2, 1), Moved("Bat", "Roll Again", 0, 2, 1)));
+        Assert.Equal("Comen Goe went to your hand.", Told(Coin("Comen Goe", 1), Moved("Comen Goe", "Comen Goe", 0, 3, 1)));
+        Assert.Equal("Comen Goe went to your hand.", Told(Coin("Comen Goe", 2), Moved("Comen Goe", "Comen Goe", 1, 3, 4)));      // the enemy's
+        Assert.Equal("Comen Goe went to the enemy's hand.", Told(Coin("Comen Goe", 2), Moved("Comen Goe", "Comen Goe", 0, 3, 4)));
+        Assert.Equal("Felinor gave you a Loaded Die.", Told(Coin("Felinor", 2), Moved("Loaded Die", "Felinor", 0, 0, 1)));
+    }
+
+    [Fact]
+    public void What_luck_did_on_the_board_is_told()
+    {
+        int nun = Registry.IdOf("Nun");
+        Assert.Equal("Green Larva moved Nun to row 1.", Told(Event("NEW_SUMMON", "", ("int1", 120), ("uint1", nun), ("cellCoord1", Cell(3, 3))), Event("FIGHT_OBJECT_MOVED", "Green Larva", ("int1", 120), ("cellCoord2", Cell(3, 4)))));
+        Json Came(int id, string card, string by, int row) => Event("NEW_SUMMON", by, ("int1", id), ("uint1", Registry.IdOf(card)), ("cellCoord1", Cell(1, row)));
+        var cats = new[] { Came(121, "Maine Goon", "Nomekop Wodly", 0), Came(122, "Milk Bow Meow", "Nomekop Wodly", 2) };
+        Assert.Equal("Nomekop Wodly summoned Maine Goon in row 5 and Milk Bow Meow in row 3.", Told(cats));
+        Assert.Equal("Nomekop Wodly summoned Maine Goon in row 5 and Milk Bow Meow in row 3. You drew Nun.", Told(cats.Append(Moved("Nun", "", 0, 2, 1)).ToArray()));
+        Assert.Equal("You drew Nun.", Told(Came(121, "Crobak", "Black Crow", 0), Moved("Nun", "", 0, 2, 1)));                   // it always brings them
+        Assert.Equal("Hunter sent Jump from your deck to the discard pile.", Told(Moved("Jump", "Hunter", 0, 2, 3)));
+    }
+
+    [Fact]
+    public void Luck_is_found_by_playing_the_card_again()
+    {
+        bool Luck(string card)
+        {
+            var deck = Deck.BuiltIn.First().Cards;
+            var g = new Game(deck, deck, 1);
+            g.Mulligan(0, new int[0]); g.Mulligan(1, new int[0]); g.Start();
+            foreach (var side in g.Prisms) Array.Clear(side);                       // they give cards
+            g.Players[0].Ap = 20;
+            g.Players[0].Hand.Clear();
+            g.Summon(1, "Tofu", new Cell(6, 2), false);
+            g.AddToHand(0, card);
+            var at = g.CellsFor(0, Registry.Get(card)).First(c => c.Row == 2);
+            return Recording.ByLuck(g, 0, x => x.Act(GameAction.Play(0, at, Registry.Get(card).Target == null ? Target.None : (Target)x.Minions[0])));
+        }
+        Assert.Equal(new[] { "Nomekop Wodly", "Green Larva", "Catar" }, new[] { "Nomekop Wodly", "Celestial Moogrr", "Green Larva", "Nun", "Gary Boole", "Catar", "Black Crow" }.Where(Luck));
+    }
+
+    [Fact]
+    public void Each_step_of_a_turn_but_the_last_ends_with_something_learned()
+    {
+        var (messages, _, _, _) = Record(11);
+        var rec = new Recording(0) { Keep = true };
+        rec.Follow(messages);
+        var all = Learned.Of(messages.Select(m => (m.Item1, m.Item4)), 0);
+        var pairs = rec.Decisions.Zip(rec.Decisions.Skip(1)).Where(p => p.First.Turn == p.Second.Turn).ToList();
+        Assert.NotEmpty(pairs);
+        foreach (var (a, b) in pairs) Assert.NotEqual("", Learned.Text(all.Where(l => l.Seq >= a.End && l.Seq < Math.Max(b.Seq, a.End + 1)), 0));
+    }
+
+    [Fact]
     public void The_first_moments_have_a_good_one()
     {
         var r = new MatchReview();
