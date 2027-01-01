@@ -30,7 +30,7 @@ public static class SimReview
             if (review == null)
             {
                 var deck = JsonDocument.Parse((string)r[2]).RootElement.EnumerateArray().SelectMany(x => Enumerable.Repeat(x.GetProperty("id").GetInt32(), x.GetProperty("count").GetInt32()));
-                var work = new Reviewer(history.Messages(id), Convert.ToInt32(r[1]), deck, (string)r[3] == "win" ? true : (string)r[3] == "lose" ? false : null);
+                var work = new Reviewer(history.Messages(id), Convert.ToInt32(r[1]), deck, (string)r[3] == "win" ? true : (string)r[3] == "lose" ? false : null, history.MetDecks(id));
                 work.Start(a.Int("--jobs", BatchSettings.DefaultJobs, 1));
                 while (work.Result == null)
                 {

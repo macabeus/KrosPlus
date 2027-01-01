@@ -171,8 +171,15 @@ public class Recording
 
     static readonly HashSet<string> roots = new() { "CARD_TO_BE_PLAYED", "A_P_RESERVE_USED", "TURN_ENDED", "MOVEMENT_PHASE_STARTED", "TURN_STARTED" };
 
+    // by godId
+    static readonly string[] godNames = { null, "Iop", "Cra", "Eniripsa", "Ecaflip", "Enutrof", "Sram", "Xelor", "Sacrieur", "Feca", "Sadida" };
+    readonly string[] gods = new string[2];
+
     void Setup(string type, JsonItem body, int me)
     {
+        if (type == "GameStartedEvent")
+            foreach (var p in body.List("players"))
+                if (I(p, "index") is 0 or 1 && I(p, "godId") is int god && god > 0 && god < godNames.Length) gods[I(p, "index")] = godNames[god];
         void Cards(string k, List<int> to, bool add)
         {
             if (!body.TryGetProperty(k, out var list)) return;
@@ -213,6 +220,7 @@ public class Recording
         for (int p = 0; p < 2; p++) for (int i = 2 + p * 45; i <= 46 + p * 45; i++) if (!rec.Hand[p].Contains(i) && !rec.Hand[1 - p].Contains(i) && !rec.Deck[p].Contains(i)) rec.Deck[p].Add(i);
         var none = Enumerable.Repeat(UNKNOWN, 45).ToList();
         sim = new Game(none, none, 1) { Phase = "play", Round = 1, TurnId = 1, Active = I(steps[first].Root, "int2"), uid = 1000000, Log = null, Stats = null };
+        sim.Gods = gods;                                 // the unknown cards would all be taken for Ecaflip's
         for (int p = 0; p < 2; p++) { var real = RealOnes(p); for (int r = 0; r < 5; r++) sim.Dofus[p][r].Real = real[r]; }
         Repair(sim);
         for (int i = first + 1; i < steps.Count && !rec.Over; i++)

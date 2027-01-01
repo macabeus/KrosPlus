@@ -50,6 +50,46 @@ public class SimReviewTests
     }
 
     [Fact]
+    public void A_recording_knows_the_gods()
+    {
+        var (messages, _, _, _) = Record(5, turns: 4);
+        var r = new Recording(0) { Keep = true };
+        r.Follow(messages);
+        Assert.Equal(new[] { "Ecaflip", "Iop" }, r.Decisions[0].Start.Gods);
+    }
+
+    // Insists on a card that the rules refuse.
+    sealed class Stubborn : Bot
+    {
+        protected override Pick Choose(Game g, int p) => new() { Action = GameAction.Play(99, default, default) };
+    }
+
+    [Fact]
+    public void An_imagined_turn_ends_when_a_play_is_refused()
+    {
+        var g = new Game(Deck.Find("xelor_discard").Cards, Deck.Find("iop_forgotten").Cards, 1);
+        g.Start();
+        int p = g.Active;
+        typeof(Bot).GetMethod("Imagined", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(new Stubborn(), new object[] { g, p });
+        Assert.Equal(1 - p, g.Active);
+    }
+
+    static (long, string, int, int) Row(long match, string god, string card, int seen) => (match, god, Registry.IdOf(card), seen);
+
+    [Fact]
+    public void Decks_met_join_the_built_in_ones()
+    {
+        var cards = Deck.Find("iop_forgotten").Cards.Distinct().ToList();
+        var rows = cards.Take(20).Select(c => Row(1, "Iop", c, 1)).Concat(cards.Skip(8).Select(c => Row(2, "Iop", c, 2))).Concat(cards.Take(3).Select(c => Row(3, "Iop", c, 1))).ToList();
+        var book = MetDecks.Book(rows);
+        var met = book.Skip(Deck.BuiltIn.Count).ToList();
+        Assert.Equal(2, met.Count);                      // three cards seen are too few for a deck
+        Assert.All(met, d => { Assert.Equal("Iop", d.God); Assert.Equal(45, d.Cards.Count); Assert.All(d.Cards.GroupBy(c => c), c => Assert.InRange(c.Count(), 1, 3)); });
+        Assert.All(cards.Take(20), c => Assert.Contains(c, met[0].Cards));
+        Assert.Equal(met[0].Cards, MetDecks.Book(rows)[Deck.BuiltIn.Count].Cards);
+    }
+
+    [Fact]
     public void Json_is_read_and_written()
     {
         var j = JsonItem.Parse("{\"a\": [1, -2.5, 1e3], \"b\": {\"t\": \"x\\\"\\u00e9\\n\"}, \"yes\": true, \"no\": null}");

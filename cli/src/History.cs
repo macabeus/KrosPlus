@@ -40,6 +40,14 @@ public sealed class HistoryFile
         Query($"SELECT seq, COALESCE(turn, 0), type, json FROM messages WHERE match_id = {match} AND json IS NOT NULL ORDER BY seq").Rows
             .Select(r => (Convert.ToInt32(r[0]), Convert.ToInt32(r[1]), (string)r[2], (string)r[3]));
 
+    /// <summary>The decks that the opponent of a match may have: the built-in ones and those met in other matches.</summary>
+    public List<KrosPlus.Sim.Deck> MetDecks(long match)
+    {
+        using var db = Open();
+        return KrosPlus.Sim.Review.MetDecks.Book(db.Query(KrosPlus.Sim.Review.MetDecks.Sql, match, match)
+            .Select(x => (Convert.ToInt64(x[0]), (string)x[1], Convert.ToInt32(x[2] ?? 0L), Convert.ToInt32(x[3]))).ToList());
+    }
+
     /// <summary>The saved review of a match; null when there is none from this version of the review.</summary>
     public KrosPlus.Sim.Review.MatchReview? Review(long match)
     {

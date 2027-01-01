@@ -107,7 +107,8 @@ namespace KrosPlus
                         foreach (Match m in Regex.Matches(deck, "\\{\"id\":(\\d+),.*?\"count\":(\\d+)\\}")) for (int i = int.Parse(m.Groups[2].Value); i > 0; i--) cards.Add(int.Parse(m.Groups[1].Value));
                         var messages = db.Query("SELECT seq, COALESCE(turn, 0), type, json FROM messages WHERE match_id = ? AND json IS NOT NULL ORDER BY seq", match)
                             .Select(x => (Convert.ToInt32(x[0]), Convert.ToInt32(x[1]), (string)x[2], (string)x[3])).ToList();
-                        r = new Reviewer(messages, me, cards, (string)row[2] == "win" ? true : (string)row[2] == "lose" ? false : (bool?)null);
+                        r = new Reviewer(messages, me, cards, (string)row[2] == "win" ? true : (string)row[2] == "lose" ? false : (bool?)null,
+                            Sim.Review.MetDecks.Book(db.Query(Sim.Review.MetDecks.Sql, match, match).Select(x => (Convert.ToInt64(x[0]), (string)x[1], Convert.ToInt32(x[2] ?? 0L), Convert.ToInt32(x[3]))).ToList()));
                     }
                     if (mine != run) return;
                     work = r;

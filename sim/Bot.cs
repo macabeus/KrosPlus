@@ -229,8 +229,12 @@ namespace KrosPlus.Sim
             {
                 var pick = Decide(g, p);
                 if (pick == null) break;
-                if (pick.UseReserve) g.Act(GameAction.Reserve);
-                g.Act(pick.Action, pick.Choices);
+                try
+                {
+                    if (pick.UseReserve) g.Act(GameAction.Reserve);
+                    g.Act(pick.Action, pick.Choices);
+                }
+                catch (IllegalPlayException) { break; }          // as Runner: a play that is refused ends the turn
             }
             if (g.Phase == "play" && g.Active == p) g.Act(GameAction.End);
         }

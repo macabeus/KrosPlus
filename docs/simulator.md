@@ -194,6 +194,10 @@ in the game. The code is in `sim/Review`:
 2. `Planner.Review` looks for the best ideas as the offline bot does, and plays up to five of them and
    what you did in the same 48 (when it matters 96) guesses of what was hidden. The guesses do not depend
    on the real hidden cards, the real Dofus or the real order of your deck; a test holds it to that.
+   The opponent's cards are dealt from decks of their god that fit what was seen so far: the built-in ones, and those of the ranked
+   opponents in your match history (never the one of the match itself; what was not seen of a deck is filled with what others of that god
+   played; `sim/Review/MetDecks.cs`). Over 163 ranked matches, 77% of the cards that opponents still played were held possible so, and 47% with the built-in
+   decks alone. So a review made again much later may differ a little.
 3. A difference of 4 points or more gets a second look: both plays again, in 48 to 112 new guesses, until the answer
    is clear, and now both sides think about every one of the next three turns; then the network judges. Its chances replace those of the first look.
    Only a difference of more than 2.5 standard errors, and as large as the table says, gets a mark; else it is "too close to call" (`=`).
@@ -213,10 +217,9 @@ have come, the dice thrown as either turn ends included (Arty Romi, or the Comen
 end of turn is played with the dice that fell and with others); over 24 matches it averages out near 0, as it should. The chances are those of bot against bot, and
 an idea the bot does not find is not missed by it: a mark is a reason to look, not a proof.
 
-How good are the marks? 129 decisions of ranked matches, most of them marked, were also played 128 times to the end by a stronger bot (2.5 minutes
-of processor time each); none of them had been used to choose the rules above. Of the 104 marks none was clearly wrong, and one in fifteen made no difference;
-the size of the second look's differences agrees with those results at a correlation of 0.92 (1 is perfect). About three in four of the losses of 8 points
-or more get a mark. Reviewed again with other luck, three marks in four come back; those near a limit may not.
+How good are the marks? 200 decisions of ranked matches, most of them near a mark, were also played 96 times to the end by a stronger bot.
+Of the 86 marks among them one was clearly wrong; a `??` cost 13 points on average there, a `?` 7. Two in three of the losses of 8 points or more
+got a mark; but such a result is itself only sure to about 10 points, so many of the others are luck of the check. Reviewed again with other luck, three marks in four come back; those near a limit may not.
 
 ## Playing against the bot in the terminal
 

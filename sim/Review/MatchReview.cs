@@ -126,7 +126,7 @@ namespace KrosPlus.Sim.Review
     public sealed class MatchReview
     {
         /// <summary>Raised when reviews come out differently: older ones are then made again.</summary>
-        public const int Engine = 4;
+        public const int Engine = 5;
 
         public int Me;
         public List<Moment> Moments = new List<Moment>();
@@ -166,6 +166,7 @@ namespace KrosPlus.Sim.Review
         readonly double[] dice;
         readonly Recording.Noted lastEnd;
         readonly int me;
+        readonly IReadOnlyList<Deck> book;
         readonly bool? won;
         readonly bool[] taken;
         int finished;
@@ -178,10 +179,11 @@ namespace KrosPlus.Sim.Review
         /// <summary>The whole review, once it is complete.</summary>
         public volatile MatchReview Result;
 
-        /// <summary>The recorded messages, the player's number, the cards of their deck (trading card ids) and whether they won.</summary>
-        public Reviewer(IEnumerable<(int Seq, int Turn, string Type, string Json)> messages, int me, IEnumerable<int> deck, bool? won)
+        /// <summary>The recorded messages, the player's number, the cards of their deck (trading card ids), whether they won, and the decks that the
+        /// opponent may play (MetDecks).</summary>
+        public Reviewer(IEnumerable<(int Seq, int Turn, string Type, string Json)> messages, int me, IEnumerable<int> deck, bool? won, IReadOnlyList<Deck> book = null)
         {
-            this.me = me; this.won = won;
+            this.me = me; this.won = won; this.book = book ?? Deck.BuiltIn;
             var recording = new Recording(me) { Keep = true };
             recording.Follow(messages);
             decisions = recording.Decisions;
@@ -258,7 +260,7 @@ namespace KrosPlus.Sim.Review
             catch (Exception e) { error = e; stop = true; }
         }
 
-        Planner Bot() => new Planner(Planner.Strong(new Policy())) { Stop = () => stop, Share = Share };
+        Planner Bot() => new Planner(Planner.Strong(new Policy())) { Stop = () => stop, Share = Share, Book = book };
 
         // One hard decision may be most of the work, so the threads share what is inside a decision too.
         sealed class Batch { public int Count, Next, Done; public Action<int> Job; public Exception Error; }
