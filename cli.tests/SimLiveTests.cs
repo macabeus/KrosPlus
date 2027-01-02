@@ -198,6 +198,18 @@ public class SimLiveTests
         Assert.InRange(types.IndexOf("PROPERTY_UNAPPLIED"), 1, types.IndexOf("ARMOR_GAINED") - 1);
     }
 
+    // Recorded with a Crackler: the client hears that no RESISTANCE is left, or it goes on showing it.
+    [Theory]
+    [InlineData("Crackler", 1)]
+    [InlineData("Barry", 0)]
+    public void A_silence_tells_that_the_resistance_is_gone(string card, int times)
+    {
+        int who = 0;
+        var told = Of(Played("Silencing Word", 5, 1, g => who = g.Summon(1, card, new Cell(5, 1), false).Uid).SkipWhile(e => (string)e["eventType"] != "FIGHT_OBJECT_SILENCED").ToList(), "RESISTANCE");
+        Assert.Equal(times, told.Count);
+        Assert.All(told, e => Assert.Equal((who, 0), (Num(e, "int1"), Num((Json)e["valueModification1"], "valueAfter"))));
+    }
+
     static List<Json> Newcomers(List<Json> events, string card) => Of(events, "NEW_SUMMON").Where(e => Registry.NameOf(Convert.ToInt32(e["uint1"])) == card).ToList();
 
     // Recorded with Toothy Arachnee: what it gives to several newcomers comes once for all, under the first of them.

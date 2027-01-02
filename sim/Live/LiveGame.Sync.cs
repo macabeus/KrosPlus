@@ -740,7 +740,11 @@ namespace KrosPlus.Sim.Live
                     // as recorded: what goes with the one who gave it is not told
                     int had = hard.Shares.Where(x => x.Key.Item2 == Stat.Resistance).Sum(x => x.Value), now = Share(m, hard, Stat.Resistance);
                     if (now < had) hard.Resistance -= had - now;
-                    if (hushing && m.Resistance + now < hard.Resistance) hard.Resistance = m.Resistance + now;
+                    if (hushing && m.Resistance + now < hard.Resistance)
+                    {
+                        hard.Resistance = m.Resistance + now;
+                        if (m.Uid == hushed) Emit("RESISTANCE", ("int1", m.Uid), ("valueModification1", Change(hard.Resistance, hard.Resistance)));      // recorded: what is left, with no change
+                    }
                     if (now > had && released && giver == m.Uid && woundOf.TryGetValue(m.Uid, out int blow) && blow != 0) hardBlow[m.Uid] = blow;
                 }
             Each(3, m => m.Resistance + Share(m, seen.Minion(m.Uid), Stat.Resistance), (s, v) => { int had = s.Resistance; s.Resistance = v; return had; }, "RESISTANCE");

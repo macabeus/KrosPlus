@@ -51,6 +51,24 @@ public class SimReviewTests
         return (saved, ids, g.Winner is int w ? w == me : null, plays);
     }
 
+    // The cards of a match are numbered from 2, those of the first player first. An offline match once began with 1, and a card changed decks.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_recorded_offline_match_gives_each_card_to_its_player(int me)
+    {
+        var (messages, _, _, _) = Record(5, me, turns: 2);
+        var r = new Recording(me) { Keep = true };
+        r.Follow(messages);
+        var g = r.Decisions[0].Start;
+        for (int p = 0; p < 2; p++)
+        {
+            var held = g.Players[p].Hand.Concat(g.Players[p].Deck).Select(c => c.Uid).Where(u => u <= 91).ToList();
+            Assert.All(held, u => Assert.InRange(u, 2 + 45 * p, 46 + 45 * p));
+            Assert.InRange(held.Count, me == 0 ? 45 : 41, 45);          // the second player decides after the first one played
+        }
+    }
+
     [Theory]
     [InlineData(0, 2)]
     [InlineData(1, 1)]

@@ -16,7 +16,7 @@ namespace KrosPlus.Sim.Live
     /// that the client animates (fights, deaths, prisms, transformations, dice); a change nobody
     /// announced is still caught by the next Sync().
     ///
-    /// Ids: deck cards 1-90, Dofus 92-101, then prisms, minions and new cards from the engine's counter.
+    /// Ids: deck cards 2-91, Dofus 92-101, then prisms, minions and new cards from the engine's counter.
     /// Columns, rows and player numbers are the protocol's own.
     /// </summary>
     public sealed partial class LiveGame : Game
@@ -117,6 +117,7 @@ namespace KrosPlus.Sim.Live
         public LiveGame(IEnumerable<string> deck0, IEnumerable<string> deck1, int human, ulong seed, IEnumerable<int> humanIds = null) : base(deck0, deck1, seed)
         {
             Human = human;
+            foreach (var c in Players.SelectMany(p => p.Hand.Concat(p.Deck))) c.Uid++;      // the server starts with 2, and a recording is read so
             uid = FIRST_DOFUS + 2 * ROWS;
             for (int p = 0; p < 2; p++)
             {
