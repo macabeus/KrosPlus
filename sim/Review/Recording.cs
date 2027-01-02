@@ -333,14 +333,20 @@ public class Recording
         return n;
     }
 
+    readonly HashSet<int> thrown = new();                // from the own deck to the discard pile, this turn
     void Note(string card, int uid, Place a, Place b, List<Step> part)
     {
         if (!Keep) return;
         var events = part.SelectMany(s => s.Events).ToList();
+        // A card of the own deck that is thrown away and comes back in the same turn (Second Wind, twice) is as good as drawn.
+        bool back = false;
+        foreach (var e in events.Where(e => Type(e) == "CARD_MOVED" && I(e, "int1") == me))
+            if (I(e, "int3") == DECK && I(e, "int4") == GRAVE) thrown.Add(I(e, "int2"));
+            else if (I(e, "int3") == GRAVE && I(e, "int4") == HAND && thrown.Contains(I(e, "int2"))) back = true;
         turn.Add(new Noted
         {
             Card = card, Uid = uid, A = a, B = b, Before = sim.Clone(3), Seq = part[0].Seq, Turn = part[0].Turn, Dice = events.Any(e => Type(e) == "DICE_THROW"),
-            News = events.Any(e => Type(e) == "DICE_THROW" || Type(e) == "DOFUS_REVEALED" || Type(e) == "CARD_MOVED" && I(e, "int1") == me && I(e, "int3") == DECK && I(e, "int4") == HAND),
+            News = back || events.Any(e => Type(e) == "DICE_THROW" || Type(e) == "DOFUS_REVEALED" || Type(e) == "CARD_MOVED" && I(e, "int1") == me && I(e, "int3") == DECK && I(e, "int4") == HAND),
         });
     }
 
@@ -362,6 +368,7 @@ public class Recording
         if (parts.Count > 0) { (parts[0].Drawn, parts[0].Came) = (drawn, came); came = null; }
         Decisions.AddRange(parts);
         turn.Clear();
+        thrown.Clear();
     }
 
     // Cards after which "your turn ends".

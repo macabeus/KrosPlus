@@ -15,8 +15,12 @@ namespace KrosPlus.Sim.Review
         public string Card, On = "";                     // On: a minion's name, "Dofus", "row" or "cell"
         public int Id, X = -1, Y = -1, AtX = -1, AtY = -1;
         public bool Reserve, OnMine;
+        // A spell that takes two: the second minion, or the cell it goes to.
+        public string With = "";
+        public int ToX = -1, ToY = -1;
+        public bool WithMine;
 
-        internal string Key => $"{Card} {X},{Y} {On} {AtX},{AtY}";
+        internal string Key => $"{Card} {X},{Y} {On} {AtX},{AtY} {With} {ToX},{ToY}";
 
         internal static ToldPlay Of(Game g, int p, GameAction a, bool reserve)
         {
@@ -34,6 +38,14 @@ namespace KrosPlus.Sim.Review
             return m;
         }
 
+        /// <summary>Adds the second target of the play, on the board before it.</summary>
+        internal void And(Game g, int p, Cell to)
+        {
+            if (to.IsNone) return;
+            (ToX, ToY) = (to.Col, to.Row);
+            if (g.MinionAt(to) is Minion m) (With, WithMine) = (Registry.Plain(m.Card).Replace(" Token", ""), m.Owner == p);
+        }
+
         /// <summary>The row as its player counts them, 1 to 5 from the far end of the own Dofus: the client turns the board for the second player.</summary>
         public static int Lane(int row, int me) => me == 0 ? Game.ROWS - row : row + 1;
 
@@ -47,7 +59,9 @@ namespace KrosPlus.Sim.Review
             else if (On == "row") s += " on row " + Lane(AtY, me);
             else if (On == "cell") s += (X >= 0 ? "; aims at " : " on ") + Place(AtX, AtY);
             else if (On != "") s += (OnMine ? " on your " : " on the enemy ") + On + ", row " + Lane(AtY, me);
-            return s;
+            if (ToY < 0) return s;
+            if (With != "") return s + (WithMine ? " and your " : " and the enemy ") + With + ", row " + Lane(ToY, me);
+            return s + ", to " + (ToX == Game.DofusCol(0) || ToX == Game.DofusCol(1) ? "row " + Lane(ToY, me) : Place(ToX, ToY));
         }
 
         static string Ahead(int x, int me)
@@ -60,11 +74,13 @@ namespace KrosPlus.Sim.Review
         {
             ["card"] = Card, ["id"] = Id, ["reserve"] = Reserve ? (object)true : null, ["x"] = X < 0 ? null : (object)X, ["y"] = Y < 0 ? null : (object)Y,
             ["on"] = On == "" ? null : On, ["mine"] = OnMine ? (object)true : null, ["atX"] = AtX < 0 ? null : (object)AtX, ["atY"] = AtY < 0 ? null : (object)AtY,
+            ["with"] = With == "" ? null : With, ["withMine"] = WithMine ? (object)true : null, ["toX"] = ToX < 0 ? null : (object)ToX, ["toY"] = ToY < 0 ? null : (object)ToY,
         };
         internal static ToldPlay FromJson(JsonItem j) => new ToldPlay
         {
             Card = j.Text("card"), Id = (int)j.Number("id"), Reserve = j.Is("reserve"), X = (int)j.Number("x", -1), Y = (int)j.Number("y", -1),
             On = j.Text("on"), OnMine = j.Is("mine"), AtX = (int)j.Number("atX", -1), AtY = (int)j.Number("atY", -1),
+            With = j.Text("with"), WithMine = j.Is("withMine"), ToX = (int)j.Number("toX", -1), ToY = (int)j.Number("toY", -1),
         };
     }
 
@@ -129,7 +145,7 @@ namespace KrosPlus.Sim.Review
     public sealed class MatchReview
     {
         /// <summary>Raised when reviews come out differently: older ones are then made again.</summary>
-        public const int Engine = 8;
+        public const int Engine = 9;
 
         public int Me;
         public List<Moment> Moments = new List<Moment>();
@@ -320,7 +336,9 @@ namespace KrosPlus.Sim.Review
                 if (n.Uid >= 0 && at < 0) throw new InvalidOperationException($"turn {d.Turn}: {n.Card} is not in the hand");
                 g.TargetOptional = true;
                 var a = n.Uid < 0 ? GameAction.Plant(Target.At(new Cell(n.A.X, n.A.Y))) : LiveMatch.ActionOf(g, me, at, n.A, n.B);
-                plays.Add(new Planner.Did { Uid = n.Uid, Reserve = reserve, Action = a, Choices = n.Choices, Told = ToldPlay.Of(g, me, a, reserve) });
+                var told = ToldPlay.Of(g, me, a, reserve);
+                if (n.Uid >= 0 && !g.Players[me].Hand[at].Def.IsMinion) told.And(g, me, g.Pointed);
+                plays.Add(new Planner.Did { Uid = n.Uid, Card = at < 0 ? null : g.Players[me].Hand[at].Name, Reserve = reserve, Action = a, Choices = n.Choices, Pointed = g.Pointed, Told = told });
                 reserve = false;
             }
             return plays;

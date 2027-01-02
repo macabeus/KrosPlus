@@ -10,7 +10,7 @@ namespace KrosPlus.Sim
     public sealed partial class Planner
     {
         /// <summary>A play of the recording. Uid -1: a Seed.</summary>
-        public sealed class Did { public int Uid; public bool Reserve; public GameAction Action; public int[] Choices; public ToldPlay Told; }
+        public sealed class Did { public int Uid; public string Card; public bool Reserve; public GameAction Action; public int[] Choices; public Cell Pointed; public ToldPlay Told; }
 
         public sealed class Verdict
         {
@@ -66,22 +66,31 @@ namespace KrosPlus.Sim
             if (g.Phase == "play" && g.Active == p && g.TurnId == turn) g.Act(GameAction.End);       // it tried what the rules forbid
         }
 
-        void PlayRecorded(Game g, int p, List<Did> plays)
+        /// <summary>Plays them again, in a match that may hold other cards; how many were possible.</summary>
+        int PlayRecorded(Game g, int p, List<Did> plays)
         {
+            int done = 0;
             foreach (var d in plays)
             {
                 if (g.Phase != "play" || g.Active != p) break;
                 int at = d.Uid < 0 ? -1 : g.Players[p].Hand.FindIndex(c => c.Uid == d.Uid);
+                // A card made this turn and a minion summoned in it have other numbers here than in the match.
+                if (d.Uid >= 0 && at < 0) at = g.Players[p].Hand.FindLastIndex(c => c.Name == d.Card);
+                var target = d.Action.Target;
+                if (target.Kind == 'm' && g.MinionAt(d.Told.AtX, d.Told.AtY) is Minion there && there.Uid != target.A && Registry.Plain(there.Card).Replace(" Token", "") == d.Told.On && there.Owner == p == d.Told.OnMine) target = there;
                 if (d.Uid >= 0 && at < 0) break;
                 try
                 {
                     g.TargetOptional = true;
                     if (d.Reserve && g.Players[p].Reserve > 0) g.Act(GameAction.Reserve);
-                    if (d.Action.Kind == ActionKind.Play) g.Act(d.Uid < 0 ? d.Action : GameAction.Play(at, d.Action.Cell, d.Action.Target, d.Action.Reveal), d.Choices);
+                    g.Pointed = d.Pointed;
+                    if (d.Action.Kind == ActionKind.Play) g.Act(d.Uid < 0 ? d.Action : GameAction.Play(at, d.Action.Cell, target, d.Action.Reveal), d.Choices);
+                    done++;
                 }
                 catch (IllegalPlayException) { break; }          // luck went another way than in the match
-                finally { g.TargetOptional = false; }
+                finally { g.TargetOptional = false; g.Pointed = default; }
             }
+            return done;
         }
 
         /// <summary>One guess of all that p could not know, the order of the own deck included.</summary>
@@ -184,7 +193,7 @@ namespace KrosPlus.Sim
             foreach (var idea in left.GroupBy(Cards)) if (few.Count < 5 && !few.Contains(idea.First())) few.Add(idea.First());
             // Done exactly as the bot would: one line, not two.
             var twin = few.FirstOrDefault(l => Exact(l) == Exact(yours));
-            if (twin != null) few.Remove(twin);
+            few.RemoveAll(l => Exact(l) == Exact(yours));
             Forget(few);
 
             // All of them in the same fresh worlds, so that luck is alike for all.
@@ -256,8 +265,11 @@ namespace KrosPlus.Sim
             for (int i = 0; i < line.Picks.Count && g != null && g.Phase == "play" && g.Active == p; i++)
             {
                 var pick = line.Picks[i];
-                moves.Add(ToldPlay.Of(g, p, pick.Action, pick.UseReserve));
-                g = After(g, p, pick, SeedFor(view, p, 500 + i), true);
+                var move = ToldPlay.Of(g, p, pick.Action, pick.UseReserve);
+                moves.Add(move);
+                var next = After(g, p, pick, SeedFor(view, p, 500 + i), true);
+                if (next != null) move.And(g, p, next.Second);
+                g = next;
             }
             return moves;
         }

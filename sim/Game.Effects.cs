@@ -1292,7 +1292,7 @@ namespace KrosPlus.Sim
                 if (i < 0) return null;
                 m = pool[i];
             }
-            SecondPlace(m.Cell);
+            SecondPlace(Second = m.Cell);
             return m;
         }
 

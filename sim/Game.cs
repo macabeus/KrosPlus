@@ -76,6 +76,8 @@ namespace KrosPlus.Sim
         public int[] LoadedChoices;
         /// <summary>The second cell that a player pointed at for a spell that takes two.</summary>
         public Cell Pointed;
+        /// <summary>The second target of the last play: what the bot would point at. None when chance picks it.</summary>
+        public Cell Second;
         protected internal int uid;
         protected int batch, killNo;
         protected bool settling;
@@ -230,7 +232,7 @@ namespace KrosPlus.Sim
         /// <summary>Nothing that was under way in a returned copy stays: every field that Lend does not fill (SimPoolTests sees to it).</summary>
         void Forget()
         {
-            Choosers = null; Check = false; LoadedDice = null; LoadedCells = null; LoadedChoices = null; Pointed = default; choiceQueue = null; lostPending = null;
+            Choosers = null; Check = false; LoadedDice = null; LoadedCells = null; LoadedChoices = null; Pointed = default; Second = default; choiceQueue = null; lostPending = null;
             batch = together = 0;
             settling = endRequested = walking = inAuraKw = known = charging = Fighting = joining = dropping = false;
             walker = charged = null; after = null; resolving = null; leaving = null; waiting = default; lifted = default; manner = null; bequest = null; merged = null;
@@ -979,6 +981,7 @@ namespace KrosPlus.Sim
         public virtual void Act(GameAction action, IEnumerable<int> choices = null)
         {
             if (Phase != "play") throw new IllegalPlayException("the game is not in play (phase " + Phase + ")");
+            Second = default;
             choiceQueue = choices == null ? null : new Queue<int>(choices);
             try
             {

@@ -9,9 +9,9 @@ using Json = System.Collections.Generic.Dictionary<string, object>;
 public class SimReviewTests
 {
     // A recording without the server: an offline match of the bot against itself, its messages kept as the history keeps them.
-    static (List<(int, int, string, string)> Messages, List<int> Deck, bool? Won, int Plays) Record(ulong seed, int me = 0, int turns = 60, int swap = 0)
+    static (List<(int, int, string, string)> Messages, List<int> Deck, bool? Won, int Plays) Record(ulong seed, int me = 0, int turns = 60, int swap = 0, string mine = "ecaflip_hunter")
     {
-        var (a, b) = (Deck.Find("ecaflip_hunter"), Deck.Find("iop_forgotten"));
+        var (a, b) = (Deck.Find(mine), Deck.Find("iop_forgotten"));
         var ids = a.Cards.Select(Registry.IdOf).ToList();
         var live = new LiveMatch(new LiveOptions { HumanDeck = ids, BotDeck = b.Cards, Bot = new Bot(new Policy { Depth2 = 0 }), Human = me, Seed = seed });
         var g = live.Game;
@@ -182,6 +182,51 @@ public class SimReviewTests
         Assert.Equal(r.ToJson(), back.ToJson());
         Assert.Equal("Reserve, then Curse on the enemy Dofus, row 4", back.Moments[0].BestOption.Text(1));
         Assert.Equal("End the turn", back.Moments[0].YourOption.Text(1));
+    }
+
+    // A turn is judged by playing it again in matches that could have been: the cards it made and the minions it summoned have other numbers
+    // there, and a spell with two targets must find both. Once, what came after such a card was left out, and good turns were marked as mistakes.
+    [Theory]
+    [InlineData("sacrieur_phaerys", "Light Speed")]
+    [InlineData("cra_mid", "Frying Pan")]
+    [InlineData("sram_combo", "Second Wind")]
+    public void A_recorded_turn_can_be_played_again_in_full(string deck, string card)
+    {
+        const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic;
+        var (playsOf, again, world) = (typeof(Reviewer).GetMethod("PlaysOf", F)!, typeof(Planner).GetMethod("PlayRecorded", F)!, typeof(Planner).GetMethod("World", F, new[] { typeof(Game), typeof(int), typeof(int) })!);
+        var seen = typeof(Recording).GetMethod("Seen", BindingFlags.Static | BindingFlags.NonPublic)!;
+        int found = 0, compared = 0;
+        for (ulong seed = 1; seed <= 12 && found < 3; seed++)
+        {
+            var (messages, ids, won, _) = Record(seed, (int)seed % 2, mine: deck);
+            int me = (int)seed % 2;
+            var bot = new Planner(Planner.Strong(new Policy()));
+            var review = new Reviewer(messages, me, ids, won);
+            foreach (var d in ((List<Recording.Decision>)typeof(Reviewer).GetField("decisions", F)!.GetValue(review)!).Where(d => d.Did.Any(n => n.Card != null)))
+            {
+                var did = (List<Planner.Did>)playsOf.Invoke(review, new object[] { d })!;
+                if (did.Any(x => x.Told.Card == card)) found++;
+                var g = (Game)world.Invoke(bot, new object[] { d.Start, me, 1000 })!;
+                int done = (int)again.Invoke(bot, new object[] { g, me, did })!;
+                if (g.Phase != "play") continue;
+                Assert.True(done == did.Count, $"{card} seed {seed} turn {d.Turn}: {done} of {string.Join(" > ", did.Select(x => x.Told.Text(me)))}");
+                var last = d.Did.Last(n => n.Card != null);
+                if (last.News) continue;
+                compared++;
+                string Board(Game x) => ((string)seen.Invoke(null, new object[] { x, me })!).Split('/')[0];
+                Assert.Equal(Board(last.After), Board(g));
+            }
+        }
+        Assert.True(found >= 3 && compared > 10, $"{found} turns with {card}, {compared} compared");
+    }
+
+    [Fact]
+    public void A_play_with_two_targets_names_both()
+    {
+        var m = new ToldPlay { Card = "Light Speed", On = "Scarafly", OnMine = true, AtX = 1, AtY = 4, With = "Nox", ToX = 5, ToY = 2 };
+        Assert.Equal("Light Speed on your Scarafly, row 1 and the enemy Nox, row 3", m.Text(0));
+        (m.Card, m.With) = ("Jump", "");
+        Assert.Equal("Jump on your Scarafly, row 1, to row 3, 4 cells ahead", m.Text(0));
     }
 
     [Fact]

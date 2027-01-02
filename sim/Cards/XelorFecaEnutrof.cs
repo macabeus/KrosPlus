@@ -44,9 +44,11 @@ namespace KrosPlus.Sim.Cards
             if (cells.Count == 0) return default;
             if (cells.Contains(game.Pointed)) { game.SecondPlace(game.Pointed); return game.Pointed; }
             int otherwise = cells.IndexOf(prefer.FirstOrDefault(cells.Contains));
-            if (otherwise < 0) otherwise = game.Rng.Randrange(cells.Count);
+            bool chance = otherwise < 0;
+            if (chance) otherwise = game.Rng.Randrange(cells.Count);
             var i = game.Choose(player, cells.Select(c => $"{c.Col},{c.Row}").ToList(), prompt, otherwise);
             game.SecondPlace(cells[i]);
+            if (!chance) game.Second = cells[i];
             return cells[i];
         }
 
