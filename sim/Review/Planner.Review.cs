@@ -150,6 +150,28 @@ namespace KrosPlus.Sim
                 return Math.Sqrt(d.Sum(x => (x - m) * (x - m)) / (d.Count - 1.0) / d.Count);
             }
 
+            // How the turn could go on after a line: the same line with each of the best plans from there.
+            List<Line> Plans(Line first)
+            {
+                var after = view.Clone(SeedFor(view, p, 500));
+                if (first.Played != null) PlayRecorded(after, p, first.Played);
+                foreach (var pick in first.Picks) if (after.Phase == "play" && after.Active == p && !Made(after, p, pick)) break;
+                if (after.Phase != "play" || after.Active != p) return new List<Line>();
+                var on = Search(after, p).Where(l => l.Picks.Count > 0).Select(l => new Line { Key = "", Played = first.Played, Picks = first.Picks.Concat(l.Picks).ToList() }).ToList();
+                horizon = 0; Play(on, 6000, 4);
+                on = on.OrderByDescending(l => l.Mean).Take(6).ToList(); Forget(on);
+                horizon = Policy.Horizon;
+                return on;
+            }
+            Line BestPlan(List<Line> plans)
+            {
+                Forget(plans);
+                Play(plans, 7000, 24);
+                var plan = plans.OrderByDescending(l => l.Mean).First();
+                Forget(plans);
+                return plan;
+            }
+
             // The search, as in a match.
             var left = Search(view, p);
             horizon = 0; Play(left, 5000, 4);
@@ -171,22 +193,10 @@ namespace KrosPlus.Sim
                 var same = left.Where(l => told[l].Count > did.Count && Begin(told[l]) == Begin(told[yours])).ToList();
                 left.RemoveAll(same.Contains);
                 var plans = same.Take(2).ToList();
-                var after = view.Clone(SeedFor(view, p, 500));
-                PlayRecorded(after, p, did);
-                if (after.Phase == "play" && after.Active == p)
-                {
-                    var on = Search(after, p).Where(l => l.Picks.Count > 0).Select(l => new Line { Key = "", Played = did, Picks = l.Picks }).ToList();
-                    horizon = 0; Play(on, 6000, 4);
-                    on = on.OrderByDescending(l => l.Mean).Take(6).ToList(); Forget(on);
-                    horizon = Policy.Horizon;
-                    plans.AddRange(on);
-                }
+                plans.AddRange(Plans(yours));
                 if (rest?.Count > 0) plans.Add(new Line { Key = "", Played = did.Concat(rest).ToList() });
                 plans.Add(yours);
-                Forget(plans);
-                Play(plans, 7000, 24);
-                var plan = plans.OrderByDescending(l => l.Mean).First();
-                Forget(plans);
+                var plan = BestPlan(plans);
                 if (plan != yours) { told[plan] = told[yours]; yours = plan; }
             }
             var few = left.Take(2).ToList();
@@ -224,6 +234,12 @@ namespace KrosPlus.Sim
             else if (v.Loss <= SAME && did.Count > 0 && other != null && yours.Mean - other.Mean >= ALONE) (good, bad) = (yours, other);
             else return v;
             bool alone = good == yours && bad != best;
+            if (finish && good == yours)
+            {
+                // What was done has the best plan for the rest of the turn. Praise it only against another idea that has one too.
+                var plan = BestPlan(Plans(bad).Append(bad).ToList());
+                if (plan != bad) { told[plan] = told[bad]; bad = plan; }
+            }
             double least = alone ? ALONE : MISTAKE;
             var facts = new Facts(p);
             var two = new List<Line> { good, bad };
@@ -255,6 +271,18 @@ namespace KrosPlus.Sim
             v.Loss = foe.Mean - yours.Mean;
             v.Error = v.GapError;
             return v;
+        }
+
+        /// <summary>Makes a play; false: it was not possible, as luck went another way than in the search.</summary>
+        static bool Made(Game g, int p, Pick pick)
+        {
+            try
+            {
+                if (pick.UseReserve && g.Players[p].Reserve > 0) g.Act(GameAction.Reserve);
+                g.Act(pick.Action, pick.Choices);
+                return true;
+            }
+            catch (IllegalPlayException) { return false; }
         }
 
         /// <summary>A line as moves, with the board as it is by then.</summary>

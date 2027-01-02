@@ -226,7 +226,8 @@ hidden; the network alone sees no plan (Psychopath Maskemane against a deck of 3
 longer: when a look 8 turns ahead seems to say something else, by 10 points or more, it is asked again in new guesses and counts if it clearly still does.
 It rarely does (1 of 141 draws and plays), so only 6 of the 20 guesses look that far at first. Over 136 recorded
 draws played to the end, a draw's luck is off by 3 to 4 points. The luck is worked out after all the marks. A step before such news is judged with the best plan for the rest of the turn,
-searched like the bot's own lines: a plan that begins with what was played is not a better idea. The chances are those of bot against bot, and
+searched like the bot's own lines: a plan that begins with what was played is not a better idea. Praise compares with another idea that got the same
+search for its best plan: without it, 27 of 97 `!!` only praised the better rest of the turn. The chances are those of bot against bot, and
 an idea the bot does not find is not missed by it: a mark is a reason to look, not a proof.
 
 Passed early turns were checked apart (190 in ranked matches, 8 marked): the marks said 8.9 points, 400 matches to the end each 8.7. To skip turns 1 and 2
@@ -239,6 +240,10 @@ must be reset in `Game.Forget` or filled in `Lend`; `SimPoolTests` goes over eve
 How good are the marks? 200 decisions of ranked matches, most of them near a mark, were also played 96 times to the end by a stronger bot.
 Of the 86 marks among them one was clearly wrong; a `??` cost 13 points on average there, a `?` 7. Two in three of the losses of 8 points or more
 got a mark; but such a result is itself only sure to about 10 points, so many of the others are luck of the check. Reviewed again with other luck, three marks in four come back; those near a limit may not.
+
+And for every god? 2,116 matches between bots with the 23 built-in decks (strong, quick, and one that errs on purpose) were reviewed: 1.6 to 2.1 error
+marks per match whatever the god. Of 427 of these marks played 128 times to the end, two were clearly wrong; a `??` cost 19 points (20 shown), a `?` 8 (8 shown),
+with no god standing out. Praise in the middle of a turn: `!!` 13 (15 shown), `!` 19 (18 shown).
 
 ## Playing against the bot in the terminal
 
