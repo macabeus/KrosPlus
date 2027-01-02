@@ -115,7 +115,7 @@ White Gobbly|376 628|232
                 var two = d.SelfAura;
                 d.SelfAura = (g, me) => two(g, me) == null ? null : Given.Resistance1;
             });
-            Like("Bump#3", "Bump#1", d => d.OnPlay = Rally((g, c, m) => m.Row == c.Minion.Row));
+            Like("Bump#3", "Bump#1", d => d.OnPlay = Rally((g, c, m) => m.Col == c.Minion.Col));
             Like("Bump#3", "Bump#2", d => d.OnPlay = Rally((g, c, m) => g.HalfCols(c.Player).Contains(m.Col)));
             Like("Oropo#1", "Oropo#2", d => { d.OnDeath = null; d.OnPlay = (g, c) => Forgotten(g, c.Player); });
             Like("Oropo#1", "Oropo#3", d => { d.OnDeath = null; d.OnEndOfTurn = (g, me) => Forgotten(g, me.Owner); });
@@ -190,8 +190,9 @@ White Gobbly|376 628|232
             Like("White Gobbly", "White Gobbly@232");
             set.Notes = new[]
             {
+                "Bump#1 gives its armor to the allies in its own column, not its row (recorded 2027-01-02).",
                 "The number after # is the stars on the card. A level whose effect has no code is played without it.",
-                "Not in any recorded match, written from the card alone: Mishell#1, Mishell#2, Jahash#2, Jahash#3, Poo#1, Bump#1, Bump#2, Oropo#2, Oropo#3, Lilotte#1, Toxine#2, Bakara#1, Vampyro#2, Kabrok#1, Justice#2, Khan Karkass#2, Evangelyne#2, Alibert#1, Drhellzerker@314, Julith Jurgen#1, Lilotte#2, Lou#1, Phaerys#1, Remington Smisse#1, Remington Smisse#3, Ush#2, Ush#3, White Gobbly@232, Count Harebourg#2.",
+                "Not in any recorded match, written from the card alone: Mishell#1, Mishell#2, Jahash#2, Jahash#3, Poo#1, Bump#2, Oropo#2, Oropo#3, Lilotte#1, Toxine#2, Bakara#1, Vampyro#2, Kabrok#1, Justice#2, Khan Karkass#2, Evangelyne#2, Alibert#1, Drhellzerker@314, Julith Jurgen#1, Lilotte#2, Lou#1, Phaerys#1, Remington Smisse#1, Remington Smisse#3, Ush#2, Ush#3, White Gobbly@232, Count Harebourg#2.",
             };
             return set;
         }

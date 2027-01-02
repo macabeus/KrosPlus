@@ -407,6 +407,7 @@ namespace KrosPlus.Sim.Live
             if (back != null && back.Uid == s.CardUid)
             {
                 using (Under(e)) if (s.Guards != 0) Unguard(s);
+                Unshield(s, e);
                 back.Event = e;
                 return e;
             }
@@ -421,6 +422,7 @@ namespace KrosPlus.Sim.Live
             }
             if (grave) seen.Grave[s.Owner].Add((s.CardUid, s.Card));
             restedCard = (s.CardUid, rested[uid]);
+            Unshield(s, e);
             if (s.Buried) using (Under(Emit("EFFECT_STOPPED", e, false))) Emit("PERSISTENT_FX", ("int1", uid), ("int2", 4), ("int3", 0), ("bool1", false), ("bool2", false));
             using (Under(e)) foreach (var g in seen.Minions.Append(s).Where(g => g.Guards != 0 && (g == s || g.Guards == uid)).ToList()) Unguard(g);
             foreach (int n in s.Props.Where(n => ofPlayers.Contains(n) && !seen.Minions.Any(o => o.Props.Contains(n)))) Property("PROPERTY_UNAPPLIED", e, uid, n);
@@ -526,6 +528,21 @@ namespace KrosPlus.Sim.Live
             if (!copies) foreach (char k in Abilities.Of(TradingId(s.CardUid, m.Card), m.Def)) ShowAbility(s, k, under);
             if (joining && s.CardUid == resolving && !s.Abilities.Any(a => char.ToUpper(a.Item2) == 'S')) ShowAbility(s, 'S', under);           // recorded: what it merges for
             if (copies && FirstEnemyAhead(m).Minion is Minion ahead && seen.Minion(ahead.Uid) is SeenMinion copied) ShowAbility(copied, 's', under);
+            if (m.Card == "Joris#2") Shield(s, under);
+        }
+
+        // The spells in the hand of the other player show less damage while Joris is there (recorded).
+        const string SPELLS = "{\"$type\":\"com.ankama.omg.data.NegateCardsFilter\",\"filter\":{\"$type\":\"com.ankama.omg.data.SummonCardsFilter\"}}";
+        void Shield(SeenMinion s, int? under)
+        {
+            s.Shields = ++ability;
+            Emit("PLAYER_DAMAGES_BOOST", under, false, ("int1", 1 - s.Owner), ("int2", s.Shields), ("sint1", -2), ("string1", SPELLS));
+        }
+        void Unshield(SeenMinion s, int? under)
+        {
+            if (s.Shields == 0) return;
+            using (Under(Emit("EFFECT_STOPPED", under, false))) Emit("PLAYER_DAMAGES_BOOST", ("int1", 1 - s.Owner), ("int2", s.Shields), ("string1", SPELLS));
+            s.Shields = 0;
         }
 
         void ShowAbility(SeenMinion s, char k, int? under)
@@ -669,7 +686,7 @@ namespace KrosPlus.Sim.Live
             if (armorFirst || hushing) Armors();
             if (arriving == null || recounting)
                 foreach (var m in Minions.ToList())               // before what it gives the others (Goultard the Barbarian)
-                    if (m.Life > 0 && !Held(m) && seen.Minion(m.Uid) is SeenMinion fast && (recounting ? m != arriving && m.Card == "Zorine" : fast.Fresh || m.Def.SelfAura != null || m.Silenced) && !woundOf.ContainsKey(m.Uid) && (fast.Fresh || m.Silenced || m.Card != "Kolo Kolko") && fast.Props.Contains(FIRST_STRIKE) != PropertiesOf(m).Contains(FIRST_STRIKE))
+                    if (m.Life > 0 && !Held(m) && seen.Minion(m.Uid) is SeenMinion fast && (recounting ? m != arriving && m.Card == "Zorine" : fast.Fresh || m.Def.SelfAura != null || m.Silenced) && !woundOf.ContainsKey(m.Uid) && !alone.Contains(m.Uid) && (fast.Fresh || m.Silenced || m.Card != "Kolo Kolko") && fast.Props.Contains(FIRST_STRIKE) != PropertiesOf(m).Contains(FIRST_STRIKE))
                     {
                         bool gets = !fast.Props.Contains(FIRST_STRIKE);
                         Emit(gets ? "PROPERTY_APPLIED" : "PROPERTY_UNAPPLIED", fast.Fresh ? Entry(m.Uid) : Parent, false, ("int1", m.Uid), ("int2", FIRST_STRIKE));
@@ -842,7 +859,10 @@ namespace KrosPlus.Sim.Live
             if (m.Owner != s.Owner)
             {
                 int side = Emit("SUMMONING_CHANGED_TEAM", ("int1", m.Uid), ("int2", m.Owner));
+                bool shields = s.Shields != 0;
+                Unshield(s, Parent);
                 s.Owner = m.Owner;
+                if (shields) Shield(s, Parent);
                 if (turned == 0) turned = side;
             }
             int life = Math.Max(0, m.Life);
@@ -914,6 +934,7 @@ namespace KrosPlus.Sim.Live
                 s.Limited = true;
                 Emit("SET_HIT_LIMIT", ("int1", m.Uid), ("valueModification1", Change(0, 1)));
             }
+            if (m.Card != "Joris#2") Unshield(s, Parent);          // transformed
             if (!s.Buried && HasKw(m, "buried"))
             {
                 s.Buried = true;
@@ -939,7 +960,7 @@ namespace KrosPlus.Sim.Live
                 if (props.Contains(id) != s.Props.Contains(id) && !m.Carries(word) && Lenders(m, word) is var by && (props.Contains(id) ? by.All(o => Age(o.Uid) >= limit || o.Uid == actsFirst) : m.Def.SelfAura != null && !m.Silenced && Age(m.Uid) >= limit))
                     if (!props.Remove(id)) props.Add(id);
             if (mourned.Any(x => x.Def.Aura != null)) props.UnionWith(s.Props);
-            if (wounded.Contains(m.Uid)) props = s.Props;
+            if (wounded.Contains(m.Uid) || alone.Contains(m.Uid)) props = s.Props;
             if (m.Uid == running) props = props.Where(n => n == RALLYING || s.Props.Contains(n)).ToHashSet();
             int? under = released && woundOf.TryGetValue(m.Uid, out int blow) ? blow != 0 ? blow : lastBlow != 0 ? lastBlow : hurt[m.Uid] : Parent;
             foreach (int n in props.Except(s.Props).OrderBy(x => x)) Property("PROPERTY_APPLIED", n == FIRST_STRIKE ? under : Parent, m.Uid, n);

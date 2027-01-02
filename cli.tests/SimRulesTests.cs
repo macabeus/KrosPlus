@@ -1763,4 +1763,17 @@ public class SimRulesTests
         Assert.False(dargon.Alive);
         Assert.Equal((5, 5, 5), (killer.Attack, hurt[0].Life, hurt[1].Life));
     }
+
+    // Recorded twice: Bump strengthened the allies of its column, and nobody else.
+    [Fact]
+    public void Bump_with_one_star_armors_its_own_column()
+    {
+        var g = Ready();
+        while (g.Active != 0) g.Act(GameAction.End);
+        var column = Put(g, 0, "Crackler", 1, 4); var row = Put(g, 0, "Crackler", 3, 1); var foe = Put(g, 1, "Crackler", 1, 3);
+        foreach (var m in new[] { column, row, foe }) m.Armor = 0;
+        g.Players[0].Ap = 10;
+        Play(g, "Bump#1", new Cell(1, 1));
+        Assert.Equal((2, 0, 0), (column.Armor, row.Armor, foe.Armor));
+    }
 }

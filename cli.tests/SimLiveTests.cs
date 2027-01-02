@@ -563,6 +563,54 @@ public class SimLiveTests
         Assert.True(woke > all.FindIndex(e => e.Item1 == "MOVEMENT_PHASE_ENDED"));
     }
 
+    // Recorded: an icon stays on Katar with 2 stars; the one with 1 star acts as it comes.
+    [Fact]
+    public void Katar_shows_one_lasting_icon_with_two_stars()
+    {
+        var events = Played("Katar#2", 1, 2, g => { });
+        int katar = Num(events.First(e => Kind(e) == "NEW_SUMMON"), "int1");
+        Assert.Single(events, e => Kind(e) == "NEW_TRIGGERABLE_CAPACITY" && Num(e, "int1") == katar);
+        Assert.DoesNotContain(events, e => Kind(e) == "TRIGGERABLE_CAPACITY_ENDED" && Num(e, "int1") == katar);
+    }
+
+    // Recorded: the cards in the other player's hand show the damage Joris takes off, until it is gone.
+    [Fact]
+    public void Joris_weakens_the_spells_shown_in_the_other_hand_while_it_is_there()
+    {
+        var boost = Assert.Single(Of(Played("Joris#2", 1, 2, g => { }), "PLAYER_DAMAGES_BOOST"));
+        Assert.Equal((1, -2), (Num(boost, "int1"), Num(boost, "sint1")));
+        var m = Started();
+        m.Game.Players[0].Ap = 10;
+        boost = Assert.Single(Of(Play(m, "Joris#2", Cell(1, 2)), "PLAYER_DAMAGES_BOOST"));
+        var joris = m.Game.Minions.Single(x => x.Card == "Joris#2");
+        joris.Life = 1; joris.Armor = 0;
+        m.Game.Players[0].Ap = 10;
+        var events = Play(m, "Sacrier's Foot", Cell(1, 2));
+        Assert.False(joris.Alive);
+        var gone = Assert.Single(Of(events, "PLAYER_DAMAGES_BOOST"));
+        Assert.Equal((Num(boost, "int2"), 0), (Num(gone, "int2"), Num(gone, "sint1")));
+        Assert.Equal("EFFECT_STOPPED", Kind(events.Single(e => Num(e, "id") == Num(gone, "parentId") && Kind(e) != "CARD_TO_BE_PLAYED")));
+    }
+
+    // Recorded: Merkator falls in a fight, and Krobax is told it is alone before Merkator leaves.
+    [Fact]
+    public void Krobax_is_alone_from_the_blow_that_fells_its_last_Vigilante()
+    {
+        var m = Started();
+        var krobax = m.Game.Summon(0, "Krobax", new Cell(1, 0), false);
+        var mate = m.Game.Summon(0, "Beelzebug", new Cell(4, 2), false); var foe = m.Game.Summon(1, "Crackler", new Cell(5, 2), false);
+        (mate.Life, mate.Armor, mate.EnteredTurn, foe.Life, foe.MaxLife, foe.Attack) = (1, 0, -5, 20, 20, 9);
+        Play(m, "Curse", Cell(9, 0));
+        foreach (var _ in m.Run(new ClientCommand { Type = "EndOfTurnCmd" })) { }
+        var all = m.Take().SelectMany(x => Client.Events(x.Body)).ToList();
+        Assert.False(mate.Alive);
+        int left = all.FindIndex(e => Kind(e) == "FIGHT_OBJECT_REMOVED" && Num(e, "int1") == mate.Uid);
+        var lost = all.Take(left).Where(e => Kind(e) == "PROPERTY_UNAPPLIED" && Num(e, "int1") == krobax.Uid).Select(e => Num(e, "int2"));
+        Assert.Equal(new[] { 3, 0 }, lost);
+        Assert.DoesNotContain(all.Skip(left), e => Kind(e) == "PROPERTY_UNAPPLIED" && Num(e, "int1") == krobax.Uid);
+        Assert.Empty(m.Game.ClientProblems());
+    }
+
     // Whole matches, a pilot in the client's seat: every god on both sides.
     [Fact]
     public void The_client_always_has_the_same_picture_as_the_match()

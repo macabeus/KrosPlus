@@ -82,7 +82,7 @@ namespace KrosPlus.Sim.Live
         Dictionary<int, string>[] deckNames;
         readonly (int Card, int Type)[][] dofusType = new (int, int)[2][];
 
-        sealed class SeenMinion { public bool Buried, Returns; public int Uid, CardUid, Owner, Attack, Life, Armor, Mp, Range, Resistance; public string Card; public Cell At; public HashSet<int> Props = new HashSet<int>(); public (int Object, int Event, int Card) First; public bool Joined, Limited, Fresh; public Dictionary<(int, Stat), int> Shares = new Dictionary<(int, Stat), int>(); public int Entered, Standing, LessMp, LentMp, Boost, Poison, Guards; public List<(int Id, char Kind)> Abilities; }
+        sealed class SeenMinion { public bool Buried, Returns; public int Uid, CardUid, Owner, Attack, Life, Armor, Mp, Range, Resistance; public string Card; public Cell At; public HashSet<int> Props = new HashSet<int>(); public (int Object, int Event, int Card) First; public bool Joined, Limited, Fresh; public Dictionary<(int, Stat), int> Shares = new Dictionary<(int, Stat), int>(); public int Entered, Standing, LessMp, LentMp, Boost, Poison, Guards, Shields; public List<(int Id, char Kind)> Abilities; }
         sealed class SeenObject { public Cell At; public int Object, Instance, Owner; public string Name; public bool Replaced, Sharp; }
         sealed class SeenDofus { public int Life = DOFUS_LIFE, NecroCard, NecroCount; public bool Revealed, Destroyed, Shield, Armed, Guarded; public int Row, Tied; }
 
@@ -181,7 +181,7 @@ namespace KrosPlus.Sim.Live
                     Range = RangeOf(m), Resistance = ResistanceOf(m), Props = PropertiesOf(m), Joined = m.Joined != null, Limited = true,
                     LessMp = IsWall(m) && wallMp != null && wallMp.TryGetValue(m.Uid, out w) ? Math.Min(0, w - m.Mp) : 0,
                     Abilities = m.Silenced ? new List<(int, char)>() : Abilities.Of(Registry.IdOf(m.Card), m.Def).Where(char.IsUpper).Select(k => (++ability, k)).ToList(),
-                    Standing = m.Counters.Int("standing"), Buried = HasKw(m, "buried"), Returns = m.Carries("returns_on_death"),
+                    Standing = m.Counters.Int("standing"), Buried = HasKw(m, "buried"), Returns = m.Carries("returns_on_death"), Shields = m.Card == "Joris#2" && !m.Silenced ? ++ability : 0,
                 });
                 foreach (var key in shared) Share(m, seen.Minions[seen.Minions.Count - 1], key);
             }
@@ -1160,9 +1160,27 @@ namespace KrosPlus.Sim.Live
                     released = false;
                 }
                 if (batch == 0) lastBlow = 0;
+                if (batch == 0 && pair != null) LeftAlone();
             }
             base.Settle();
+            if (!settling) alone.Clear();
         }
+
+        /// <summary>Recorded: a Krobax whose last Vigilante falls in a fight is told so under the fight's first attack, before the fallen one goes.</summary>
+        void LeftAlone()
+        {
+            if (!(pair.Attacks.Values.Where(e => e != null).Min() is int attack)) return;
+            foreach (var m in Minions.Where(m => m.Card == "Krobax" && m.Life > 0 && !m.Silenced).ToList())
+            {
+                var mates = Minions.Where(o => o != m && o.Owner == m.Owner && HasTag(o, "vigilante")).ToList();
+                if (mates.Count == 0 || mates.Any(o => o.Life > 0) || !(seen.Minion(m.Uid) is SeenMinion s)) continue;
+                var goes = new[] { FIRST_STRIKE, 0 }.Where(n => s.Props.Contains(n) && !properties.Any(x => x.Id == n && (m.Carries(x.Keyword) || Lenders(m, x.Keyword).Any(o => o != m)))).ToList();
+                if (goes.Count == 0) continue;
+                using (Under(Emit("EFFECT_STOPPED", attack, false))) foreach (int n in goes) { Emit("PROPERTY_UNAPPLIED", ("int1", m.Uid), ("int2", n)); s.Props.Remove(n); }
+                alone.Add(m.Uid);
+            }
+        }
+        readonly HashSet<int> alone = new HashSet<int>();
 
         bool answersOwnDeath;
         Action outOfPile;                                // the card of a dead minion is still to be banished
@@ -1607,6 +1625,7 @@ namespace KrosPlus.Sim.Live
                 hushed = m.Uid;
                 if (seen.Minion(m.Uid) is SeenMinion own)
                 {
+                    Unshield(own, Parent);
                     // what it came with goes first
                     if (own.Range > 1 && m.Def.Range > 1 && Math.Max(1, m.Range + Share(m, own, Stat.Range)) == 1)
                     {

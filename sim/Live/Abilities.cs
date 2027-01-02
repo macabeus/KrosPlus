@@ -10,10 +10,17 @@ namespace KrosPlus.Sim.Live
         static readonly Dictionary<int, string> known = recorded.Split(',').ToDictionary(x => int.Parse(new string(x.TakeWhile(char.IsDigit).ToArray())), x => new string(x.SkipWhile(char.IsDigit).ToArray()));
 
         /// <summary>One letter each, as in the table.</summary>
-        public static string Of(int trading, CardDef d) => known.TryGetValue(trading, out var x) || byName.TryGetValue(Registry.Plain(Registry.NameOf(trading)), out x) ? x : Guess(d);
+        public static string Of(int trading, CardDef d) => known.TryGetValue(trading, out var x) || Registry.NameOf(trading) is string name && ByName(name, d, out x) ? x : Guess(d);
 
-        /// <summary>Another version of a card has the same icons.</summary>
-        static readonly Dictionary<string, string> byName = known.Where(k => Registry.NameOf(k.Key) != null).GroupBy(k => Registry.Plain(Registry.NameOf(k.Key))).ToDictionary(g => g.Key, g => g.First().Value);
+        /// <summary>Another card with as many stars has the same icons; one with other stars too, unless its effect comes at another time (Katar).</summary>
+        static bool ByName(string name, CardDef d, out string icons)
+        {
+            if (versions.TryGetValue(name, out icons)) return true;
+            foreach (var v in versions)
+                if (Registry.Plain(v.Key) == Registry.Plain(name) && Registry.Known(v.Key) && Guess(Registry.Get(v.Key)) == Guess(d)) { icons = v.Value; return true; }
+            return false;
+        }
+        static readonly Dictionary<string, string> versions = known.Where(k => Registry.NameOf(k.Key) != null).GroupBy(k => Registry.NameOf(k.Key)).ToDictionary(g => g.Key, g => g.First().Value);
 
         /// <summary>For a card in no recorded match: from what its effect listens to.</summary>
         public static string Guess(CardDef d)
