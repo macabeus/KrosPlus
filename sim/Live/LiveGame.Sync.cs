@@ -521,8 +521,11 @@ namespace KrosPlus.Sim.Live
             int? under = born.TryGetValue(m.Uid, out int e) ? e : Parent;
             // recorded: what it does to the Tofu it sacrifices is shown on that one
             if (m.Card == "Mutant Tofu" && onto != 0 && s.CardUid == resolving && seen.Minion(onto) is SeenMinion prey) { for (int i = 0; i < 3; i++) ShowAbility(prey, 'S', under); return; }
-            foreach (char k in Abilities.Of(TradingId(s.CardUid, m.Card), m.Def)) ShowAbility(s, k, under);
+            // recorded: what it takes the movement of is shown on that enemy
+            bool copies = m.Card == "Eleanor" && s.CardUid == resolving;
+            if (!copies) foreach (char k in Abilities.Of(TradingId(s.CardUid, m.Card), m.Def)) ShowAbility(s, k, under);
             if (joining && s.CardUid == resolving && !s.Abilities.Any(a => char.ToUpper(a.Item2) == 'S')) ShowAbility(s, 'S', under);           // recorded: what it merges for
+            if (copies && FirstEnemyAhead(m).Minion is Minion ahead && seen.Minion(ahead.Uid) is SeenMinion copied) ShowAbility(copied, 's', under);
         }
 
         void ShowAbility(SeenMinion s, char k, int? under)
@@ -644,7 +647,7 @@ namespace KrosPlus.Sim.Live
 
         void SyncLent(Minion m, SeenMinion s)
         {
-            if (stepping || m.Asked != null) return;
+            if (stepping || massing || m.Asked != null) return;
             foreach (var (word, id) in properties)
                 if (!s.Props.Contains(id) && Lenders(m, word).Any(o => Age(o.Uid) < limit))
                 {
@@ -852,6 +855,8 @@ namespace KrosPlus.Sim.Live
                     bool inFight = pair != null && hit != null && pair.Attacks.ContainsKey((src, m.Uid));
                     hurt[m.Uid] = Emit("DAMAGE", inFight ? Attack(src, m.Uid) : Parent, inFight, ("triggerer", src), ("int1", m.Uid), ("int2", src), ("bool1", false),
                                        ("valueModification1", Change(s.Life, life)), ("valueModification2", Change(s.Armor, m.Armor)));
+                    if (!unanswered.TryGetValue(m.Uid, out var open)) unanswered[m.Uid] = open = new Stack<int>();
+                    open.Push(hurt[m.Uid]);
                     if (lastBlow == 0) { lastBlow = hurt[m.Uid]; firstHit = m.Uid; }
                     s.Life = life;
                     s.Armor = m.Armor;

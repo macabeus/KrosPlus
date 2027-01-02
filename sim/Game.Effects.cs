@@ -600,9 +600,9 @@ namespace KrosPlus.Sim
             if (destroyed) DestroyDofus(owner, row, source);
             // Effects that react come after the destruction, and not at all once the match is decided.
             if (Winner == null)
-                using (AnsweringDofus(owner, row))
                 foreach (var o in Each())
                     if (o.Alive && Of(o, o.Def.OnDofusDamage) is Action<Game, Minion, int, int, int, Source> h)
+                        using (AnsweringDofus(owner, row, o))
                         using (Acting(o)) h(this, o, owner, row, dealt, source);
             return destroyed;
         }
@@ -681,10 +681,10 @@ namespace KrosPlus.Sim
                         for (int i = 0; i < hits.Count; i++)
                         {
                             var (m, amount, source) = hits[i];
-                            bool there = m.OnBoard;
+                            bool there = m.OnBoard || m.Dead && fallen.Contains(m);      // dead: it fell with what an earlier answer hit
                             bool again = false;
                             for (int k = i + 1; k < hits.Count && !again; k++) again = hits[k].M == m;
-                            if (there && m.Life <= 0 && !again)
+                            if (m.OnBoard && m.Life <= 0 && !again)
                             {
                                 Remove(m);
                                 m.Dead = true;
@@ -696,6 +696,9 @@ namespace KrosPlus.Sim
                             foreach (var o in Each())
                                 if (o != m && o.Alive && Of(o, o.Def.OnAnyDamage) is Action<Game, Minion, Minion, int, Source> g)
                                     using (Acting(o)) g(this, o, m, amount, source);
+                            // What an answer hits is settled, deaths too, before the next one answers (recorded: Burning Blood and Sacrier's Foot
+                            // with Enklarver and Barry, Meowxchange).
+                            if (pendingHits.Count > 0 && i + 1 < hits.Count) { settling = false; Settle(); settling = true; }
                         }
                         fallen = outer;
                         hits.Clear();

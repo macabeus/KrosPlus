@@ -7,6 +7,22 @@ public class SimRulesTests
     static List<string> Cards(string key) => Deck.Find(key).Cards;
 
     /// <summary>A match in play at player p's turn, with an empty board and 10 AP.</summary>
+    // A minion that the first hit killed answers all the same, when what an earlier answer hit takes it off the board first.
+    [Fact]
+    public void A_fallen_minion_still_answers_its_hit()
+    {
+        var g = Ready();
+        g.Minions.ToList().ForEach(m => g.RemoveFromBoard(m));
+        g.Summon(0, "Enklarver", new Cell(3, 0), false);
+        var barry = g.Summon(0, "Barry", new Cell(1, 2), false);
+        barry.Life = 1;
+        g.Players[0].Hand.Clear();
+        int deck = g.Players[0].Deck.Count;
+        g.DealDamageMany(g.Minions.ToList(), 1, "Burning Blood");
+        Assert.True(barry.Dead);
+        Assert.Equal((1, deck - 1), (g.Players[0].Hand.Count, g.Players[0].Deck.Count));
+    }
+
     static Game Ready(int p = 0, ulong seed = 3)
     {
         var g = new Game(Cards("ecaflip_hunter"), Cards("iop_tofu"), seed);

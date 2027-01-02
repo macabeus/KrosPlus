@@ -268,7 +268,7 @@ namespace KrosPlus.Sim.Live
             nextId = firstId;
             parents = new List<int?> { null };
             causes = new List<Cause> { null };
-            last.Clear(); joinedAt.Clear(); fell.Clear(); came.Clear(); hurt.Clear(); healed.Clear(); born.Clear(); gone.Clear(); shown.Clear(); burning.Clear(); foreach (var gone in passing) gone.Clear(); rested.Clear(); throws.Clear(); transformed.Clear(); wounded.Clear(); woundOf.Clear(); killOf.Clear(); laid.Clear(); attackOf.Clear(); massBorn = 0; givers.Clear(); lastBlow = 0; awaited = 0; asked.Clear();
+            last.Clear(); joinedAt.Clear(); fell.Clear(); came.Clear(); hurt.Clear(); unanswered.Clear(); healed.Clear(); born.Clear(); gone.Clear(); shown.Clear(); burning.Clear(); foreach (var gone in passing) gone.Clear(); rested.Clear(); throws.Clear(); transformed.Clear(); wounded.Clear(); woundOf.Clear(); killOf.Clear(); laid.Clear(); attackOf.Clear(); massBorn = 0; givers.Clear(); lastBlow = 0; awaited = 0; asked.Clear();
             scope = 0; seenEntry = 0; veiled = false;
             int id = Emit(type, new (string, object)[] { ("int1", root++) }.Concat(fields).ToArray());
             parents = new List<int?> { id };
@@ -587,7 +587,7 @@ namespace KrosPlus.Sim.Live
             Sync();
             bool saved = massing;
             massing = true;
-            return new Undo(() => { massing = saved; Lent(); int was = limit; limit = int.MaxValue; Sync(); limit = was; massBorn = firstBorn; firstBorn = 0; });
+            return new Undo(() => { massing = saved; Lent(); LentWords(); int was = limit; limit = int.MaxValue; Sync(); limit = was; massBorn = firstBorn; firstBorn = 0; });
         }
 
         /// <summary>What weakens or strengthens the newcomers is told before the prisms they stand on (recorded: Black Crow against Echo).</summary>
@@ -599,6 +599,7 @@ namespace KrosPlus.Sim.Live
             int was = limit;
             limit = int.MaxValue;
             int e = firstBorn;
+            LentWords();
             if (e != 0) using (Under(e)) SyncValues();
             limit = was;
             massing = true;
@@ -634,6 +635,32 @@ namespace KrosPlus.Sim.Live
                             s.Shares.Remove((g.Uid, stat));
                         }
         }
+        /// <summary>The same for keywords (recorded: Toothy Arachnee, with Black Crow and with Golden Young Wild Boar): told once for all newcomers,
+        /// under the first, when all have come.</summary>
+        void LentWords()
+        {
+            if (massing) return;
+            var gives = wordGivers.ToList();
+            wordGivers.Clear();
+            foreach (var s in seen.Minions.Where(s => s.Fresh && firstBorn != 0).OrderBy(s => s.Uid).ToList())
+                if (MinionByUid(s.Uid) is Minion m && m.Asked == null && Entry(m.Uid) >= firstBorn)
+                    foreach (var (word, id) in properties)
+                        if (!s.Props.Contains(id) && (gives.Any(g => g.Id == id && g.Owner == m.Owner) || Lenders(m, word).Any(o => seen.Minion(o.Uid)?.Fresh == false)))
+                        {
+                            s.Props.Add(id);
+                            Property("PROPERTY_APPLIED", firstBorn, m.Uid, id);
+                        }
+            foreach (var g in gives)
+                if (gone.TryGetValue(g.Uid, out int e))
+                    foreach (var m in Minions.Where(m => m.Owner == g.Owner).OrderBy(m => m.Uid).ToList())
+                        if (seen.Minion(m.Uid) is SeenMinion s && s.Props.Contains(g.Id) && !PropertiesOf(m).Contains(g.Id))
+                        {
+                            s.Props.Remove(g.Id);
+                            Property("PROPERTY_UNAPPLIED", e, m.Uid, g.Id);
+                        }
+        }
+        readonly List<(int Uid, int Owner, int Id)> wordGivers = new List<(int, int, int)>();
+        readonly Dictionary<int, Stack<int>> unanswered = new Dictionary<int, Stack<int>>();       // minion -> its hits that it has not answered yet
         readonly List<(int Uid, int Owner, int Attack, int Mp)> givers = new List<(int, int, int, int)>();
         int massBorn;                                    // the first of those that came together last
 
@@ -679,17 +706,21 @@ namespace KrosPlus.Sim.Live
             if (what == Happened.Came && born.TryGetValue(m.Uid, out int entry)) { var at = Under(entry); Sync(); return new Undo(() => { Sync(); at.Dispose(); }); }
             Sync();
             if (!(what == Happened.Hit ? hurt : what == Happened.Healed ? healed : born).TryGetValue(m.Uid, out int e)) return null;
+            // Hit again before it could answer: the later hit is answered first (recorded: Barry, hit by Burning Blood and then by Enklarver).
+            if (what == Happened.Hit && unanswered.TryGetValue(m.Uid, out var open) && open.Count > 0) e = open.Pop();
             var under = Under(e);
             if (what == Happened.Hit && awaited == m.Uid && m.Life > 0) return new Undo(() => { Sync(); lastBlow = e; Release(); under.Dispose(); });
             return what == Happened.Came ? new Undo(() => { Sync(); under.Dispose(); }) : under;
         }
 
-        public override IDisposable AnsweringDofus(int owner, int row)
+        /// <summary>Recorded: a minion answers the blow (Sire Flexington), a spell and the Martyred Hero the fall.</summary>
+        public override IDisposable AnsweringDofus(int owner, int row, Minion by = null)
         {
             if (events == null) return null;
             Sync();
             int obj = DofusId(owner, row);
-            if (!(Dofus[owner][row].Destroyed && fell.TryGetValue(obj, out int e)) && !hurt.TryGetValue(obj, out e)) return null;
+            bool blow = by != null && by.Card != "Martyred Hero";
+            if (!(!blow && Dofus[owner][row].Destroyed && fell.TryGetValue(obj, out int e)) && !hurt.TryGetValue(obj, out e)) return null;
             var under = Under(e);
             return new Undo(() => { Sync(); under.Dispose(); });
         }
@@ -1358,6 +1389,12 @@ namespace KrosPlus.Sim.Live
                         }
                         int attack = Flat(Stat.Attack), mp = Flat(Stat.Mp);
                         if (attack != 0 || mp != 0) givers.Add((g.Uid, g.Owner, attack, mp));
+                        foreach (var (word, id) in properties)
+                            for (int p = 0; p < 2; p++)
+                            {
+                                var others = Minions.Where(o => o != g && o.Owner == p && o.Life > 0).ToList();
+                                if (others.Count > 0 && others.All(o => Lenders(o, word).Contains(g))) wordGivers.Add((g.Uid, p, id));
+                            }
                     }
                 }
                 return base.TransformMany(all, name, owner, source);
@@ -1577,6 +1614,7 @@ namespace KrosPlus.Sim.Live
                         own.Range = 1;
                     }
                     if (m.Def.Keywords.Contains("rallying") && !HasKw(m, "rallying") && own.Props.Remove(RALLYING)) Emit("PROPERTY_UNAPPLIED", ("int1", m.Uid), ("int2", RALLYING));
+                    if (!PropertiesOf(m).Contains(NECRO_MINION) && own.Props.Remove(NECRO_MINION)) Emit("PROPERTY_UNAPPLIED", ("int1", m.Uid), ("int2", NECRO_MINION));
                 }
                 if (stacked.Contains(Registry.Plain(m.Card)) && seen.Minion(m.Uid) is SeenMinion s)
                     for (; s.Armor - m.Armor > 1; s.Armor--, s.Attack--)       // each time it counted is taken back

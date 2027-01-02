@@ -163,6 +163,87 @@ public class SimLiveTests
         Assert.Equal(new[] { "ATTACK_GAINED", "ATTACK_GAINED", "ATTACK_GAINED", "ARMOR_GAINED", "ARMOR_GAINED", "ARMOR_GAINED" }, types);
     }
 
+    // Recorded: Eleanor shows her effect on the enemy whose movement she takes, and only while she takes it.
+    [Fact]
+    public void Eleanor_shows_her_effect_on_the_enemy_ahead()
+    {
+        int ahead = 0;
+        var events = Played("Eleanor", 1, 1, g => ahead = g.Summon(1, "Bat", new Cell(5, 1), false).Uid);
+        int came = Convert.ToInt32(events.Last(e => (string)e["eventType"] == "NEW_SUMMON")["id"]);
+        var shown = events.Single(e => (string)e["eventType"] == "NEW_TRIGGERABLE_CAPACITY" && Convert.ToInt32(e["parentId"]) == came);
+        Assert.Equal(ahead, Convert.ToInt32(shown["int1"]));
+        Assert.Contains(events, e => (string)e["eventType"] == "TRIGGERABLE_CAPACITY_ENDED" && Equals(e["int2"], shown["int2"]));
+    }
+
+    // Recorded: what Sire Flexington gives back comes from the blow, also when the Dofus falls.
+    [Fact]
+    public void Sire_Flexington_answers_the_blow_and_not_the_fall()
+    {
+        var events = Played("Curse", 9, 1, g =>
+        {
+            g.Summon(1, "Sire Flexington", new Cell(7, 3), false);
+            (g.Dofus[1][1].Life, g.Dofus[1][1].Real) = (1, false);
+        });
+        var blows = events.Where(e => (string)e["eventType"] == "DAMAGE").TakeLast(2).ToList();
+        Assert.Contains(events, e => (string)e["eventType"] == "FIGHT_OBJECT_REMOVED");
+        Assert.Equal(blows[0]["id"], blows[1]["parentId"]);
+    }
+
+    // Recorded: a silenced minion loses its NECRO before its armor.
+    [Fact]
+    public void A_silence_takes_NECRO_before_armor()
+    {
+        var types = Played("Silencing Word", 5, 1, g => g.Buff(g.Summon(1, "Untamed Recruit", new Cell(5, 1), false), armor: 2))
+            .Select(e => (string)e["eventType"]).SkipWhile(t => t != "FIGHT_OBJECT_SILENCED").ToList();
+        Assert.InRange(types.IndexOf("PROPERTY_UNAPPLIED"), 1, types.IndexOf("ARMOR_GAINED") - 1);
+    }
+
+    static List<Json> Newcomers(List<Json> events, string card) => Of(events, "NEW_SUMMON").Where(e => Registry.NameOf(Convert.ToInt32(e["uint1"])) == card).ToList();
+
+    // Recorded with Toothy Arachnee: what it gives to several newcomers comes once for all, under the first of them.
+    [Fact]
+    public void Newcomers_get_a_shared_keyword_together()
+    {
+        var events = Played("Black Crow", 1, 0, g => g.Summon(1, "Toothy Arachnee", new Cell(5, 3), false));
+        var crobaks = Newcomers(events, "Crobak");
+        var given = Of(events, "PROPERTY_APPLIED").Where(e => crobaks.Any(c => Equals(c["int1"], e["int1"]))).ToList();
+        Assert.Equal((4, 4), (crobaks.Count, given.Count));
+        Assert.All(given, e => Assert.Equal(crobaks[0]["id"], e["parentId"]));
+        Assert.True(events.IndexOf(given[0]) > events.IndexOf(crobaks[3]));
+    }
+
+    // Recorded: the sows still get it, and all lose it with the Arachnee that became one.
+    [Fact]
+    public void Transformed_minions_get_and_lose_what_one_of_them_gave()
+    {
+        int toothy = 0;
+        var events = Played("Golden Young Wild Boar", 1, 4, g => { g.Summon(1, "Bat", new Cell(5, 1), false); toothy = g.Summon(1, "Toothy Arachnee", new Cell(5, 3), false).Uid; g.Summon(0, "Bat", new Cell(3, 2), false); });
+        var sows = Newcomers(events, "Young Wild Sow");
+        var left = Of(events, "FIGHT_OBJECT_REMOVED").Single(e => Convert.ToInt32(e["int1"]) == toothy);
+        var (got, lost) = (Of(events, "PROPERTY_APPLIED").Where(e => sows.Any(c => Equals(c["int1"], e["int1"]))).ToList(), Of(events, "PROPERTY_UNAPPLIED"));
+        Assert.Equal((3, 3, 4), (sows.Count, got.Count, lost.Count));           // the boar loses it too
+        Assert.All(got, e => Assert.Equal(sows[0]["id"], e["parentId"]));
+        Assert.All(lost, e => Assert.Equal(left["id"], e["parentId"]));
+    }
+
+    // Recorded: Enklarver hits all again, and that is over, deaths too, before Barry draws: for the second hit first.
+    [Fact]
+    public void What_an_answer_hits_is_settled_before_the_next_answer()
+    {
+        int barry = 0, bat = 0;
+        var events = Played("Burning Blood", -1, 0, g =>
+        {
+            g.Summon(0, "Enklarver", new Cell(3, 0), false);
+            barry = g.Summon(0, "Barry", new Cell(1, 2), false).Uid;
+            var m = g.Summon(1, "Bat", new Cell(5, 1), false);
+            (bat, m.Life, m.MaxLife) = (m.Uid, 2, 2);
+        });
+        var hits = Of(events, "DAMAGE").Where(e => Convert.ToInt32(e["int1"]) == barry).Select(e => e["id"]).ToList();
+        var draws = Of(events, "CARD_MOVED").Where(e => hits.Contains(e.GetValueOrDefault("parentId"))).ToList();
+        Assert.Equal(new[] { hits[1], hits[0] }, draws.Select(e => e["parentId"]));
+        Assert.True(events.FindIndex(e => (string)e["eventType"] == "FIGHT_OBJECT_REMOVED" && Convert.ToInt32(e["int1"]) == bat) < events.IndexOf(draws[0]));
+    }
+
     [Fact]
     public void Each_transformed_minion_is_replaced_before_the_next_one()
     {

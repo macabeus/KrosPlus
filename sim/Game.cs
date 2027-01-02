@@ -262,7 +262,7 @@ namespace KrosPlus.Sim
         public virtual IDisposable AfterHit(Minion m) => Answering(m, Happened.Hit);
         /// <summary>Wraps what answers the damage to a Dofus.</summary>
         /// <summary>What the fall of a Dofus sets off comes under it, for the client.</summary>
-        public virtual IDisposable AnsweringDofus(int owner, int row) => null;
+        public virtual IDisposable AnsweringDofus(int owner, int row, Minion by = null) => null;
         /// <summary>Several minions die together inside.</summary>
         protected virtual IDisposable Mourning(List<Minion> dead) => null;
         /// <summary>Wraps what answers the loss of a card of p.</summary>
