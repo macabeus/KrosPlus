@@ -127,9 +127,11 @@ loaded, and there is no loading screen or entrance (the entrance may only be ski
 step per frame, and drawing takes most of a frame, so on the way only every tenth frame is drawn
 (`OnDemandRendering`), and the game's cleaning up after each turn waits (`MemoryManager.Pause`). The game stops
 an effect after 8 seconds of game time, which pass in an instant at this speed while a picture still loads, so that
-limit is put off. On arrival the board and the hands are compared with the game's own books, which do not depend on
+limit is put off, and one frame may take at most 4 seconds of it (`Time.maximumDeltaTime`). The game makes a piece loose in
+the scene and puts it on the board when its picture is loaded; one whose script was stopped before is removed
+(`DropLoose`), or it would stay as numbers without a body. On arrival the board and the hands are compared with the game's own books, which do not depend on
 scripts; if they differ, or if the way gets stuck, this match is played with all its animations instead, at 30 times
-the speed. The log has a line for each jump. A picture of the board covers the way, muted, and fades into the new board.
+the speed. The mulligan is turn 0: the replay stops before the choice, once all cards are dealt, and compares only the tiles, as the hands are still empty. The log has a line for each jump. A picture of the board covers the way, muted, and fades into the new board.
 
 **Hidden cards in replays** (`ReplayHidden.cs`): a card keeps its instance id all match, so a card
 the opponent plays or reveals later is known from the moment they hold it. A card made during the match

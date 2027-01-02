@@ -17,6 +17,9 @@ namespace KrosPlus.Sim
         public readonly string Author, Page;
         public readonly List<string> Cards;
         public readonly Policy Policy = new Policy();
+        HashSet<string> names;
+        /// <summary>Is this card in it?</summary>
+        internal bool Has(string card) => (names ??= new HashSet<string>(Cards)).Contains(card);
 
         public Deck(string key, string god, string name, IEnumerable<string> cards) { Key = key; God = god; Name = name; Cards = cards.ToList(); }
 

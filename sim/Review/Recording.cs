@@ -163,7 +163,7 @@ public class Recording
                     if (e.TryGetProperty("relatedCardInstance", out _)) { int i = I(e, "relatedCardInstance"); if (!names.ContainsKey(i)) Learn(i, I(e, "relatedTradingCardId")); }
                 }
             }
-            else Setup(type, body, me);
+            else Setup(r.Seq, type, body, me);
         }
         foreach (var o in orbs) names.TryAdd(o.Key, o.Value);
         Play(steps);
@@ -175,7 +175,7 @@ public class Recording
     static readonly string[] godNames = { null, "Iop", "Cra", "Eniripsa", "Ecaflip", "Enutrof", "Sram", "Xelor", "Sacrieur", "Feca", "Sadida" };
     readonly string[] gods = new string[2];
 
-    void Setup(string type, JsonItem body, int me)
+    void Setup(int seq, string type, JsonItem body, int me)
     {
         if (type == "GameStartedEvent")
             foreach (var p in body.List("players"))
@@ -187,8 +187,19 @@ public class Recording
         }
         switch (type)
         {
-            case "MulliganStartEvent": Cards("cardInfos", rec.Hand[me], true); break;
+            case "MulliganStartEvent":
+                Cards("cardInfos", rec.Hand[me], true);
+                Start = new Opening { Gods = gods, Hand = rec.Hand[me].Select(NameOf).ToList(), Seq = seq, End = seq };
+                break;
+            case "MulliganChoiceCmd": if (Start != null && !Start.Chosen) (Start.Seq, Start.End, Start.Chosen) = (seq, seq, true); break;
             case "MulliganDoneEvent":
+                if (Start != null)
+                {
+                    if (!Start.Chosen) Start.Seq = Start.End = seq;
+                    var dealt = rec.Hand[me].ToList();
+                    Start.Swapped = body.List("cardRemovedIds").Select(x => dealt.IndexOf(x.GetInt32())).Where(i => i >= 0).OrderBy(i => i).ToList();
+                    Start.Drawn = body.List("cardAdded").Concat(body.List("additionalCards")).Select(x => Registry.NameOf(I(x, "tradingCardId"))).Where(n => n != null).ToList();
+                }
                 if (body.TryGetProperty("cardRemovedIds", out var gone)) foreach (var x in gone.EnumerateArray()) rec.Hand[me].Remove(x.GetInt32());
                 Cards("cardAdded", rec.Hand[me], true); Cards("additionalCards", rec.Hand[me], true);
                 break;
@@ -284,6 +295,17 @@ public class Recording
         public int Drawn = -1;                           // the card drawn as the turn started
         public Noted Came, Ended;                        // the end of the enemy's turn before it, and of this one, when dice were thrown there
     }
+
+    /// <summary>The mulligan: the cards dealt, which of them were replaced (by place), and what came for them, with the second player's additional card last.</summary>
+    public sealed class Opening
+    {
+        public string[] Gods;
+        public List<string> Hand, Drawn = new List<string>(), Deck = new List<string>();      // Deck: all cards of the player, filled in by the review
+        public List<int> Swapped;                        // null: the recording does not tell
+        public int Seq, End;                             // the message with the choice
+        internal bool Chosen;
+    }
+    public Opening Start;
 
     /// <summary>Collect Decisions and EnemyDice; `sim check` does not need them.</summary>
     public bool Keep;

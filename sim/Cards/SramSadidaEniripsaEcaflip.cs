@@ -189,7 +189,7 @@ namespace KrosPlus.Sim.Cards
         {
             foreach (var o in game.Minions)
             {
-                if (o != me && o.Owner == me.Owner && game.HasTag(o, "tofu_brotherhood")) return new Bonus { Range = 2 };
+                if (o != me && o.Owner == me.Owner && game.HasTag(o, "tofu_brotherhood")) return Given.Range2;
             }
             return null;
         }
@@ -223,7 +223,7 @@ namespace KrosPlus.Sim.Cards
 
         static Bonus Grambo(Game game, Minion me, Minion other)
         {
-            if (other.Owner == me.Owner) return new Bonus { Mp = 1 };
+            if (other.Owner == me.Owner) return Given.Mp1;
             return null;
         }
 
@@ -450,7 +450,7 @@ namespace KrosPlus.Sim.Cards
 
         static Bonus Az(Game game, Minion me, Minion other)
         {
-            if (other.Owner == me.Owner) return new Bonus { Attack = 2 };
+            if (other.Owner == me.Owner) return Given.Attack2;
             return null;
         }
 
@@ -514,14 +514,14 @@ namespace KrosPlus.Sim.Cards
 
         static Bonus WhisperersAura(Game game, Minion me, Minion other)
         {
-            if (other.Owner == me.Owner) return new Bonus { Attack = 1 };
+            if (other.Owner == me.Owner) return Given.Attack1;
             return null;
         }
 
         // LEADER: +1 resistance to my other Cracklers (engine aura key 'resistance').
         static Bonus GoldenCrAura(Game game, Minion me, Minion other)
         {
-            if (other.Owner == me.Owner && game.HasTag(other, "crackler")) return new Bonus { Resistance = 1 };
+            if (other.Owner == me.Owner && game.HasTag(other, "crackler")) return Given.Resistance1;
             return null;
         }
 
@@ -973,7 +973,7 @@ namespace KrosPlus.Sim.Cards
         {
             // m95: 5 AT on his owner's half (hits for 4 at 5,2 with Tikoko's +1, t6, t7; for 3 at 7,1, t11); the raw
             // events of t10 show 'attack +0 (3 -> 3)' as he crosses to column 5
-            if (OwnHalf(me.Owner).Contains(me.Col)) return new Bonus { Attack = 2 };
+            if (OwnHalf(me.Owner).Contains(me.Col)) return Given.Attack2;
             return null;
         }
 
@@ -993,14 +993,14 @@ namespace KrosPlus.Sim.Cards
         {
             // m95 t8: Skale walks 1,4 -> 5,4, kills a Bow Meow Post, steps to 6,4 and fights Sham Moon (5 cells and
             // more) with Beelzebug in play
-            if (OtherVigilante(game, me)) return new Bonus { Mp = 3 };
+            if (OtherVigilante(game, me)) return Given.Mp3;
             return null;
         }
 
         static Bonus KrobaxSelf(Game game, Minion me)
         {
             // m95 t18 ME: alone with Echo (no Vigilante), Krobax and Golden Egg Piwi strike each other
-            if (OtherVigilante(game, me)) return new Bonus { Keywords = new[] { "first_strike", "untargetable" } };
+            if (OtherVigilante(game, me)) return Given.FirstStrikeUntargetable;
             return null;
         }
 
@@ -1277,13 +1277,13 @@ namespace KrosPlus.Sim.Cards
         static Bonus EchoAura(Game game, Minion me, Minion other)
         {
             // m85 t5, m95 t17, m120 t6: 'attack ME ... -1 (by Echo)' for every enemy minion
-            if (other.Owner != me.Owner) return new Bonus { Attack = -1 };
+            if (other.Owner != me.Owner) return Given.AttackLess1;
             return null;
         }
 
         static Bonus RoyalCrackler(Game game, Minion me, Minion other)
         {
-            if (other.Owner == me.Owner && game.HasTag(other, "crackler")) return new Bonus { Attack = 1 };
+            if (other.Owner == me.Owner && game.HasTag(other, "crackler")) return Given.Attack1;
             return null;
         }
 

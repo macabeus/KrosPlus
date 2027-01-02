@@ -66,7 +66,7 @@ public static class SimReview
         foreach (var m in v.Moments)
         {
             if (!whole && !m.Bad && !m.Good) continue;
-            t.AppendLine($"  {(first.Contains(m) ? "*" : " ")} turn {m.Turn}{(m.Parts > 1 ? $" part {m.Part} of {m.Parts}" : "")}: {Pct(m.Yours)}, the bot's best {Pct(m.Best)}{(m.Mark == "" ? "" : $"  {m.Mark} {Name(m.Mark)}")}"
+            t.AppendLine($"  {(first.Contains(m) ? "*" : " ")} {(m.Mulligan ? "mulligan" : "turn " + m.Turn)}{(m.Parts > 1 ? $" part {m.Part} of {m.Parts}" : "")}: {Pct(m.Yours)}, the bot's best {Pct(m.Best)}{(m.Mark == "" ? "" : $"  {m.Mark} {Name(m.Mark)}")}"
                 + (m.Checked ? $" (second look: {Points(m.Gap)}, give or take {Pct(2 * m.GapError).TrimEnd('%')})" : "") + (m.Then == "" ? "" : m.Then == "missed" ? ", the enemy did not profit" : ", the enemy profited"));
             foreach (var o in m.Options.Where(o => whole || o.Yours || o == m.BestOption)) t.AppendLine($"        {Pct(o.Win),4} {(o.Yours ? "you  " : "     ")}{o.Text(v.Me)}");
             if (m.Why != "") t.AppendLine("        " + m.Why);

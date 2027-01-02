@@ -13,6 +13,7 @@ namespace KrosPlus.Sim
         public static readonly int GLOBAL = 2 * Judge.Count + 11;
         public static readonly int FLOATS = 5 * ROW + GLOBAL;
         [ThreadStatic] static double[] judge;
+        [ThreadStatic] static (bool, bool)[] known;
 
         /// <summary>card: the number of a card by name.</summary>
         public static void Read(Game g, int p, Func<string, short> card, float[] x, short[] id)
@@ -51,7 +52,7 @@ namespace KrosPlus.Sim
             for (int s = 0; s < 2; s++)
             {
                 int w = s == 0 ? p : 1 - p;
-                Judge.Read(g, w, Bot.Knowledge(g, w), f);
+                Judge.Read(g, w, Bot.Knowledge(g, w, known ??= new (bool, bool)[Game.ROWS]), f);
                 for (int i = 0; i < f.Length; i++) x[q++] = (float)f[i];
             }
             for (int s = 0; s < 2; s++)

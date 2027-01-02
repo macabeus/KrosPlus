@@ -104,6 +104,16 @@ namespace KrosPlus.Sim
 
         public T Choice<T>(IReadOnlyList<T> of) => of[Randrange(of.Count)];
 
+        /// <summary>The same for a List, without the slow calls through the interface.</summary>
+        public void Shuffle<T>(List<T> list)
+        {
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                int j = Randrange(i + 1);
+                T t = list[i]; list[i] = list[j]; list[j] = t;
+            }
+        }
+
         public void Shuffle<T>(IList<T> list)
         {
             for (int i = list.Count - 1; i > 0; i--)

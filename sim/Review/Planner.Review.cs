@@ -46,7 +46,23 @@ namespace KrosPlus.Sim
         static void TurnOf(Game g, Bot bot)
         {
             int p = g.Active, turn = g.TurnId;
-            Runner.TakeTurn(g, bot);
+            // as Runner.TakeTurn, on views that are given back
+            bool Mine() => g.Phase == "play" && g.Active == p;
+            if (Mine()) bot.NewTurn();
+            for (int n = 0; n < Runner.PLAYS && Mine(); n++)
+            {
+                var view = g.SeenBy(p, false, lent: true);
+                var pick = bot.Decide(view, p);
+                view.Return();
+                if (pick == null) break;
+                try
+                {
+                    if (pick.UseReserve) g.Act(GameAction.Reserve);
+                    g.Act(pick.Action, pick.Choices);
+                }
+                catch (IllegalPlayException) { break; }
+            }
+            if (Mine()) g.Act(GameAction.End);
             if (g.Phase == "play" && g.Active == p && g.TurnId == turn) g.Act(GameAction.End);       // it tried what the rules forbid
         }
 
@@ -69,9 +85,11 @@ namespace KrosPlus.Sim
         }
 
         /// <summary>One guess of all that p could not know, the order of the own deck included.</summary>
-        Game World(Game real, int p, int k)
+        Game World(Game real, int p, int k) => World(real, p, SeedFor(real, p, k));
+
+        Game World(Game real, int p, ulong seed)
         {
-            var g = Imagine(real, p, SeedFor(real, p, k));
+            var g = Imagine(real, p, seed);
             var deck = g.Players[p].Deck;
             var order = deck.OrderBy(c => c.Name, StringComparer.Ordinal).ThenBy(c => c.Uid).ToList();
             g.Rng.Shuffle(order);
@@ -85,7 +103,8 @@ namespace KrosPlus.Sim
         // The second look: turns after the play, worlds at first, each time more, and at most.
         const int TURNS = 3, LEAST = 48, MORE = 32, MOST = 112;
 
-        public Verdict Review(Game real, int p, List<Did> did, bool last)
+        /// <summary>did: the plays to judge. last: the turn ended after them; if not, rest is what the player went on with.</summary>
+        public Verdict Review(Game real, int p, List<Did> did, bool last, List<Did> rest = null)
         {
             finish = !last;
             var view = World(real, p, 101);
@@ -135,6 +154,32 @@ namespace KrosPlus.Sim
             told[yours] = did.Select(d => d.Told).ToList();
             string Cards(Line l) => string.Join("|", told[l].Select(m => m.Card).OrderBy(x => x, StringComparer.Ordinal));
             string Exact(Line l) => string.Join("|", told[l].Select(m => m.Key).OrderBy(x => x, StringComparer.Ordinal));
+            if (!last && did.Count > 0)
+            {
+                // The turn goes on, and the bot's lines have a plan for all of it. So what was done gets the best plan from there too: a line that begins
+                // with the same plays is no better idea, it is such a plan; others are searched on the board after them; and what the player went on with.
+                string Begin(List<ToldPlay> plays) => string.Join("|", plays.Take(did.Count).Select(m => m.Key));
+                var same = left.Where(l => told[l].Count > did.Count && Begin(told[l]) == Begin(told[yours])).ToList();
+                left.RemoveAll(same.Contains);
+                var plans = same.Take(2).ToList();
+                var after = view.Clone(SeedFor(view, p, 500));
+                PlayRecorded(after, p, did);
+                if (after.Phase == "play" && after.Active == p)
+                {
+                    var on = Search(after, p).Where(l => l.Picks.Count > 0).Select(l => new Line { Key = "", Played = did, Picks = l.Picks }).ToList();
+                    horizon = 0; Play(on, 6000, 4);
+                    on = on.OrderByDescending(l => l.Mean).Take(6).ToList(); Forget(on);
+                    horizon = Policy.Horizon;
+                    plans.AddRange(on);
+                }
+                if (rest?.Count > 0) plans.Add(new Line { Key = "", Played = did.Concat(rest).ToList() });
+                plans.Add(yours);
+                Forget(plans);
+                Play(plans, 7000, 24);
+                var plan = plans.OrderByDescending(l => l.Mean).First();
+                Forget(plans);
+                if (plan != yours) { told[plan] = told[yours]; yours = plan; }
+            }
             var few = left.Take(2).ToList();
             foreach (var idea in left.GroupBy(Cards)) if (few.Count < 5 && !few.Contains(idea.First())) few.Add(idea.First());
             // Done exactly as the bot would: one line, not two.
@@ -219,81 +264,135 @@ namespace KrosPlus.Sim
 
         // ---- luck --------------------------------------------------------------------------------
 
-        const int WORLDS = 24;
+        // Worlds for a draw or for dice, in how many the far look is taken first and when in doubt, other cards than the drawn one
+        // in each of them, and the turns played on for the near and the far look. Measured on 141 draws and plays of ranked matches with 72 worlds
+        // each: one in a hundred has a far look that really says something else, and the far look swings 1.5 times as much. So it is only asked for a hint.
+        const int WORLDS = 20, FIRST = 6, AGAIN = 32, OTHERS = 2, NEAR = 4, FAR = 8;
+        const double DOUBT = 2, SURE = 3, MATTERS = 0.10;  // standard errors; points
 
         static double Value(Game g, int p) => g.Phase != "play" ? g.Winner == p ? 1 : g.Winner == Game.DRAW ? 0.5 : 0
             : 1.0 / (1.0 + Math.Exp(Net.BuiltIn.LogOdds(g, g.Active) * (g.Active == p ? -1 : 1)));
 
-        /// <summary>What the card drawn as the turn started is worth, against the average of all that could have come: by the network, over guesses of what is hidden.</summary>
+        /// <summary>The chance to win when the bots of the second look play a few turns from here, and some more. The network alone sees no
+        /// plan: a card that wins by an empty deck is only a dear minion to it.</summary>
+        (double Near, double Far) PlayOn(Game from, int p, int k, bool far)
+        {
+            if (from.Phase != "play") { double v = Value(from, p); return (v, v); }          // (no copy: threads may share it)
+            var g = from.Borrow((ulong)k + 1);
+            var bots = new Bot[] { new Planner(second) { Book = Book }, new Planner(second) { Book = Book } };
+            double Go(int turns)
+            {
+                for (int t = 0; g.Phase == "play" && t < turns; t++)
+                {
+                    if (Stop()) throw new OperationCanceledException();
+                    TurnOf(g, bots[g.Active]);
+                }
+                return Value(g, p);
+            }
+            double near = Go(NEAR);
+            var looks = (near, far ? Go(FAR - NEAR) : near);
+            g.Return();
+            return looks;
+        }
+
+        /// <summary>The luck over many worlds. For most the near look is best, as the far one swings more; but a plan may pay off only later.
+        /// So when the far look seems to say something else, new worlds are asked, and it counts only if it clearly still does.</summary>
+        double Luck(Func<int, bool, (double Near, double Far)> one)
+        {
+            var each = new (double Near, double Far)[WORLDS];
+            Share(WORLDS, k => each[k] = one(k, k < FIRST));
+            double near = each.Average(x => x.Near);
+            var hint = each.Take(FIRST).ToList();
+            if (Math.Abs(hint.Average(x => x.Far - x.Near)) < MATTERS || !Differs(hint, DOUBT)) return near;
+            each = new (double Near, double Far)[AGAIN];
+            Share(AGAIN, k => each[k] = one(1000 + k, true));
+            return Differs(each, SURE) ? each.Average(x => x.Far) : each.Average(x => x.Near);
+        }
+
+        // Is the far look another one than the near one, by more than so many standard errors?
+        static bool Differs(IEnumerable<(double Near, double Far)> each, double errors)
+        {
+            var more = each.Select(x => x.Far - x.Near).ToList();
+            double mean = more.Average();
+            return Math.Abs(mean) > errors * Math.Sqrt(more.Sum(x => (x - mean) * (x - mean)) / (more.Count - 1.0) / more.Count);
+        }
+
+        /// <summary>What the card drawn as the turn started is worth, against the average of all that could have come.</summary>
         public double DrawLuck(Game start, int p, int uid)
         {
+            var one = DrawWorlds(start, p, uid);
+            return one == null ? 0 : Luck(one);
+        }
+
+        Func<int, bool, (double, double)> DrawWorlds(Game start, int p, int uid)
+        {
             int at = start.Players[p].Hand.FindIndex(c => c.Uid == uid);
-            if (at < 0 || start.Players[p].Deck.Count == 0) return 0;
+            if (at < 0 || start.Players[p].Deck.Count == 0) return null;
             string card = start.Players[p].Hand[at].Name;
-            var could = start.Players[p].Deck.Select(c => c.Name).Concat(new[] { card }).GroupBy(x => x).ToList();
-            double real = 0, average = 0, total = could.Sum(x => x.Count());
-            for (int k = 0; k < WORLDS; k++)
+            // All that could have come, in turn, so that the sample is as even as it can be.
+            var could = start.Players[p].Deck.Select(c => c.Name).Append(card).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            Rng.Light(SeedFor(start, p, 7000)).Shuffle(could);
+            return (k, far) =>
             {
                 var world = World(start, p, 7000 + k);
-                foreach (var x in could)
+                var real = PlayOn(world, p, k, far);
+                var others = (Near: 0.0, Far: 0.0);
+                for (int i = 0; i < OTHERS; i++)
                 {
-                    var g = world.Clone(5);
+                    string other = could[(k * OTHERS + i) % could.Count];
+                    if (other == card) { Add(real); continue; }
+                    var g = world.Borrow(5);
                     var (hand, deck) = (g.Players[p].Hand, g.Players[p].Deck);
-                    if (x.Key != card) { int d = deck.FindIndex(c => c.Name == x.Key); (hand[at], deck[d]) = (deck[d], hand[at]); }
-                    double v = Value(g, p) / WORLDS;
-                    if (x.Key == card) real += v;
-                    average += v * x.Count() / total;
+                    int d = deck.FindIndex(c => c.Name == other);
+                    (hand[at], deck[d]) = (deck[d], hand[at]);
+                    Add(PlayOn(g, p, k, far));
+                    g.Return();
                 }
-            }
-            return real - average;
+                return (real.Near - others.Near, real.Far - others.Far);
+                void Add((double Near, double Far) x) => others = (others.Near + x.Near / OTHERS, others.Far + x.Far / OTHERS);
+            };
         }
 
         /// <summary>What the dice and the cards of one recorded play are worth, against what the same play brings on average.</summary>
-        public double PlayLuck(Recording.Noted n, int p)
+        public double PlayLuck(Recording.Noted n, int p) => n.Act == null || n.After == null ? 0 : Luck((k, far) => PlayWorld(n, p, k, far));
+
+        (double, double) PlayWorld(Recording.Noted n, int p, int k, bool far)
         {
-            if (n.Act == null || n.After == null) return 0;
-            double real = 0, average = 0;
-            int done = 0;
-            for (int k = 0; k < 2 * WORLDS; k++)
-            {
-                var g = World(n.Before, p, 8000 + k);
-                g.LoadedChoices = n.Choices;
-                try { n.Act(g); } catch (IllegalPlayException) { continue; }
-                g.LoadedChoices = null;
-                average += Value(g, p);
-                real += n.After.Phase == "play" ? Value(World(n.After, p, 8000 + k), p) : Value(n.After, p);
-                done++;
-            }
-            return done == 0 ? 0 : (real - average) / done;
+            // the same guess of what is hidden on both sides
+            ulong seed = SeedFor(n.Before, p, 8000 + k);
+            var g = World(n.Before, p, seed);
+            g.LoadedChoices = n.Choices;
+            try { n.Act(g); } catch (IllegalPlayException) { return (0, 0); }
+            g.LoadedChoices = null;
+            return Apart(PlayOn(n.After.Phase == "play" ? World(n.After, p, seed) : n.After, p, k, far), PlayOn(g, p, k, far));
         }
 
         /// <summary>What the dice thrown as a turn ended are worth: the same end of turn with them, against with any others. The
         /// card that the next player draws is as unknown in both, so it does not count here.</summary>
-        public double EndLuck(Recording.Noted n, int p)
+        public double EndLuck(Recording.Noted n, int p) => Luck((k, far) => EndWorld(n, p, k, far));
+
+        static (double, double) Apart((double Near, double Far) a, (double Near, double Far) b) => (a.Near - b.Near, a.Far - b.Far);
+
+        (double, double) EndWorld(Recording.Noted n, int p, int k, bool far)
         {
-            double luck = 0;
-            for (int k = 0; k < 2 * WORLDS; k++)
+            Game With(bool real)
             {
-                double With(bool real)
+                var g = World(n.Before, p, 9000 + k);
+                // a Dofus that the fights showed was what it was in every guess
+                var hidden = g.Dofus[1 - p];
+                foreach (var (row, isReal) in n.Showed)
                 {
-                    var g = World(n.Before, p, 9000 + k);
-                    // a Dofus that the fights showed was what it was in every guess
-                    var hidden = g.Dofus[1 - p];
-                    foreach (var (row, isReal) in n.Showed)
-                    {
-                        if (hidden[row].Revealed || hidden[row].Destroyed || hidden[row].Real == isReal) continue;
-                        var other = hidden.FirstOrDefault(d => !d.Revealed && !d.Destroyed && d.Real == isReal && !n.Showed.Any(s => hidden[s.Row] == d));
-                        if (other != null) (hidden[row].Real, other.Real) = (isReal, !isReal);
-                    }
-                    if (real) g.LoadedDice = new Queue<int>(n.Thrown);
-                    g.LoadedChoices = n.Choices;
-                    n.Act(g);
-                    g.LoadedDice = null; g.LoadedChoices = null;
-                    return Value(g, p);
+                    if (hidden[row].Revealed || hidden[row].Destroyed || hidden[row].Real == isReal) continue;
+                    var other = hidden.FirstOrDefault(d => !d.Revealed && !d.Destroyed && d.Real == isReal && !n.Showed.Any(s => hidden[s.Row] == d));
+                    if (other != null) (hidden[row].Real, other.Real) = (isReal, !isReal);
                 }
-                luck += With(true) - With(false);
+                if (real) g.LoadedDice = new Queue<int>(n.Thrown);
+                g.LoadedChoices = n.Choices;
+                n.Act(g);
+                g.LoadedDice = null; g.LoadedChoices = null;
+                return g;
             }
-            return luck / (2 * WORLDS);
+            return Apart(PlayOn(With(true), p, k, far), PlayOn(With(false), p, k, far));
         }
     }
 }

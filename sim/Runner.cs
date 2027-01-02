@@ -33,7 +33,7 @@ namespace KrosPlus.Sim
     /// <summary>The referee: it asks the players, and plays what they answer.</summary>
     public static class Runner
     {
-        const int PLAYS = 40;                                    // in one turn; more is a player going round in circles
+        internal const int PLAYS = 40;                                    // in one turn; more is a player going round in circles
 
         /// <summary>Play a match to its end. openHands[p]: player p sees the other hand, to measure what that is worth.</summary>
         public static Game Play(Game game, IPlayer first, IPlayer second, bool check = false, bool[] openHands = null)
@@ -97,10 +97,13 @@ namespace KrosPlus.Sim
         /// cards both have seen, the other side's hidden Dofus are dealt again, and both decks are in another order. The same knowledge gives
         /// the same view, whatever is hidden. openHand: with the other hand face up.
         /// </summary>
-        public Game SeenBy(int p, bool openHand = false)
+        public Game SeenBy(int p, bool openHand = false) => SeenBy(p, openHand, false);
+
+        /// <summary>lent: a borrowed copy, to Return.</summary>
+        internal Game SeenBy(int p, bool openHand, bool lent)
         {
             ulong own = Rng.Light(Seed * 2 + (ulong)p).Bits();   // the seed of the match would tell the shuffles
-            var v = Clone(own * 31 + (ulong)TurnId);
+            var v = lent ? Borrow(own * 31 + (ulong)TurnId) : Clone(own * 31 + (ulong)TurnId);
             v.Seed = own;
             PlayerState me = v.Players[p], them = v.Players[1 - p];
             int blank = 0;
@@ -114,12 +117,13 @@ namespace KrosPlus.Sim
             // Sorted before the shuffle, which would else carry the true order along.
             List<Card> Mixed(List<Card> deck)
             {
-                var cards = deck.OrderBy(c => c.Name, StringComparer.Ordinal).ThenBy(c => c.Uid).ToList();
-                v.Rng.Shuffle(cards);
-                return cards;
+                deck.Sort(byName);
+                v.Rng.Shuffle(deck);
+                return deck;
             }
-            var theirs = them.Deck.OrderBy(c => c.Shown ? 0 : 1).ThenBy(c => c.Shown ? c.Name : "", StringComparer.Ordinal).ToList();
-            theirs.ForEach(Hide);
+            var theirs = them.Deck;
+            foreach (var c in theirs) if (c.Shown) { theirs = theirs.OrderBy(x => x.Shown ? 0 : 1).ThenBy(x => x.Shown ? x.Name : "", StringComparer.Ordinal).ToList(); break; }
+            foreach (var c in theirs) Hide(c);
             v.Rng.Shuffle(theirs);
             them.Deck = theirs;
             me.Deck = Mixed(me.Deck);
@@ -129,6 +133,8 @@ namespace KrosPlus.Sim
             for (int i = 0; i < hidden.Count; i++) hidden[i].Real = real[i];
             return v;
         }
+
+        static readonly Comparison<Card> byName = (a, b) => string.CompareOrdinal(a.Name, b.Name) is var x && x != 0 ? x : a.Uid.CompareTo(b.Uid);
 
         /// <summary>Shuffle a deck. Nobody can tell any more which card is where.</summary>
         public void Reshuffle(int p)

@@ -310,7 +310,7 @@ namespace KrosPlus.Sim.Cards
             });
             Card("Stubbyob Slinger", d => { d.Range = 2; d.OnPlay = (g, c) => { foreach (var m in Others(g, c.Minion)) if (m.Row == c.Minion.Row) g.Silence(m); }; });
             Play("Tears of Blood", "ally", (g, c) => { g.GiveKeyword(c.Target, "shield"); g.Charge(c.Target, 1); });
-            Card("Tex Alyckn", d => d.SelfAura = (g, me) => Hurt(me) ? new Bonus { Attack = 2 } : null);
+            Card("Tex Alyckn", d => d.SelfAura = (g, me) => Hurt(me) ? Given.Attack2 : null);
             Card("Trank", d => d.OnAnyDamage = (g, me, m, n, s) =>
             {
                 if (s.Is(me) && m.Alive && Mine(g, me.Owner, "vigilante", me).Any()) g.Destroy(m, me);
@@ -327,7 +327,7 @@ namespace KrosPlus.Sim.Cards
             foreach (var name in new[] { "Katar#2", "Katar#3" }) Card(name, d => d.OnStartOfTurn = (g, me) => Attract(g, me));
             Card("Otomai#2", d => { d.OnPlay = Rally(); d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Transform(me, RandomMinion(g, 6)); }; });
             Card("Otomai#1", d => { d.OnPlay = Rally(); d.OnDamage = (g, me, n, s) => { if (me.Alive) g.Transform(me, RandomMinion(g, 4)); }; });
-            Card("Joris#1", d => d.Aura = (g, me, o) => o != me && o.Owner == me.Owner ? new Bonus { Keywords = new[] { "untargetable" } } : null);
+            Card("Joris#1", d => d.Aura = (g, me, o) => o != me && o.Owner == me.Owner ? Given.Untargetable : null);
             Card("Grougaloragran#2", d => d.OnDamage = (g, me, n, s) => { if (me.Alive && me.Life <= 2) g.ReturnToHand(me); });
             Card("Grougaloragran#1", d => d.OnStartOfTurn = (g, me) => { for (int r = 0; r < Game.ROWS; r++) g.HealDofus(me.Owner, r, 1); });
 
@@ -522,7 +522,7 @@ namespace KrosPlus.Sim.Cards
             Card("Royal Piwi", d => { d.Aura = Leader("piwi", 1); d.CostAura = (g, me, p, x, n) => p == me.Owner && x.Tags.Contains("piwi") ? n - 2 : n; });
             Card("Royal Strich", d => { d.Aura = Leader("truche", 1, 1); d.OnAnyEnter = ChangesRow; d.OnCardPlayed = ChangesRowLast; });
             Card("Trubout", d => { d.OnAnyEnter = ChangesRow; d.OnCardPlayed = ChangesRowLast; });
-            Card("Impartial Hero", d => d.Aura = (g, me, o) => o != me ? new Bonus { Attack = 2 } : null);
+            Card("Impartial Hero", d => d.Aura = (g, me, o) => o != me ? Given.Attack2 : null);
             Card("White Gobbly", d =>
             {
                 // recorded: once, with the first other minion of his player, whichever of them came last, and for good.
@@ -537,10 +537,10 @@ namespace KrosPlus.Sim.Cards
                 d.OnPlay = (g, c) => Join(g, c.Minion);
                 d.OnAllyEnter = (g, me, o, how) => { if (o != me) Join(g, me); };
             });
-            Card("Feeled Rat", d => d.SelfAura = (g, me) => g.Allies(me.Owner).Any(m => m.Def.Name == "Uptown Rat") ? new Bonus { Attack = 1 } : null);
-            Card("Black Snoofle", d => d.SelfAura = (g, me) => g.Minions.Any(m => g.HasTag(m, "chest")) ? new Bonus { Mp = 2, Keywords = new[] { "untargetable" } } : null);
-            Card("Arachnee", d => d.SelfAura = (g, me) => Hurt(me) ? new Bonus { Mp = 1 } : null);
-            Card("Grambo", d => d.SelfAura = (g, me) => Hurt(me) ? new Bonus { Attack = 1, Keywords = new[] { "first_strike" } } : null);
+            Card("Feeled Rat", d => d.SelfAura = (g, me) => g.Allies(me.Owner).Any(m => m.Def.Name == "Uptown Rat") ? Given.Attack1 : null);
+            Card("Black Snoofle", d => d.SelfAura = (g, me) => g.Minions.Any(m => g.HasTag(m, "chest")) ? Given.Mp2Untargetable : null);
+            Card("Arachnee", d => d.SelfAura = (g, me) => Hurt(me) ? Given.Mp1 : null);
+            Card("Grambo", d => d.SelfAura = (g, me) => Hurt(me) ? Given.Attack1FirstStrike : null);
             Card("Felida", d => d.CostAura = (g, me, p, x, n) => p != me.Owner ? n : x.IsMinion ? n - 1 : n + 1);
             Card("Golden Mummy (Patek Tag)", d => d.CostAura = (g, me, p, x, n) => p == me.Owner ? n - 1 : n);
             Card("Mummy (Corum)", d => d.CostAura = (g, me, p, x, n) => p != me.Owner && x.IsMinion ? n + 1 : n);
@@ -681,7 +681,7 @@ namespace KrosPlus.Sim.Cards
             Card("Felonious Monk", d => d.OnAnyDeath = (g, me, x, s) => { if (x.Owner == me.Owner) g.AddArmor(me, 1); });
             Card("Friar Tubs", d => d.OnAnyDeath = (g, me, x, s) => { if (x.Owner == me.Owner) g.Buff(me, 1); });
             // recorded: a mark on each other Gobball of yours, which goes from the board to the hand, Necro Drheller or not
-            Card("Excarnus", d => d.Aura = (g, me, o) => o.Owner == me.Owner && g.HasTag(o, "gobbal") ? new Bonus { Keywords = new[] { "returns_on_death" } } : null);
+            Card("Excarnus", d => d.Aura = (g, me, o) => o.Owner == me.Owner && g.HasTag(o, "gobbal") ? Given.ReturnsOnDeath : null);
             // "one of your Wabbits": itself too (recorded), as is Lokoko
             Card("GM Wabbit", d =>
             {

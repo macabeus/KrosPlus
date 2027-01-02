@@ -74,13 +74,16 @@ namespace KrosPlus.Sim.Review
         public List<ToldPlay> Plays;
         public double Win;
         public bool Yours;
-        public string Text(int me) => Plays.Count == 0 ? "End the turn" : string.Join("  >  ", Plays.Select(m => m.Text(me)));
+        /// <summary>A choice of the mulligan: the plays are the cards that go, X their place in the hand.</summary>
+        public bool Swap;
+        public string Text(int me) => Swap ? Plays.Count == 0 ? "Keep all" : "Replace " + string.Join(", ", Plays.Select(m => m.Card)) : Plays.Count == 0 ? "End the turn" : string.Join("  >  ", Plays.Select(m => m.Text(me)));
     }
 
     /// <summary>What the review says of one decision: a turn, or the part of one up to a drawn card, a die or a shown Dofus.</summary>
     public sealed class Moment
     {
-        public int Turn, Part, Parts, Seq, End;          // Seq, End: the messages of its first and last play
+        public int Turn, Part, Parts, Seq, End;          // Seq, End: the messages of its first and last play. Turn 0: the mulligan
+        public bool Mulligan => Turn == 0;
         /// <summary>?? blunder, ? mistake, !! brilliant, ! great; = when the second look did not confirm the first; empty: nothing to say.</summary>
         public string Mark = "";
         public double Best, Yours, Error;                // the chance to win after the bot's best line and after yours
@@ -107,7 +110,7 @@ namespace KrosPlus.Sim.Review
             ["turn"] = Turn, ["part"] = Part, ["parts"] = Parts, ["seq"] = Seq, ["end"] = End, ["mark"] = Mark, ["best"] = Best, ["yours"] = Yours, ["error"] = Error,
             ["checked"] = Checked, ["gap"] = Gap, ["gapError"] = GapError, ["why"] = Why, ["then"] = Then, ["drawn"] = Drawn, ["drawLuck"] = DrawLuck, ["playLuck"] = PlayLuck,
             ["cameBy"] = CameBy, ["cameLuck"] = CameLuck, ["endedBy"] = EndedBy, ["endedLuck"] = EndedLuck,
-            ["options"] = Options.Select(o => (object)new Json { ["win"] = o.Win, ["yours"] = o.Yours, ["plays"] = o.Plays.Select(m => (object)m.ToJson()).ToList() }).ToList(),
+            ["options"] = Options.Select(o => (object)new Json { ["win"] = o.Win, ["yours"] = o.Yours, ["swap"] = o.Swap ? (object)true : null, ["plays"] = o.Plays.Select(m => (object)m.ToJson()).ToList() }).ToList(),
         };
         internal static Moment FromJson(JsonItem j) => new Moment
         {
@@ -115,7 +118,7 @@ namespace KrosPlus.Sim.Review
             Best = j.Number("best"), Yours = j.Number("yours"), Error = j.Number("error"), Checked = j.Is("checked"), Gap = j.Number("gap"), GapError = j.Number("gapError"),
             Why = j.Text("why"), Then = j.Text("then"), Drawn = j.Text("drawn"), DrawLuck = j.Number("drawLuck"), PlayLuck = j.Number("playLuck"),
             CameBy = j.Text("cameBy"), CameLuck = j.Number("cameLuck"), EndedBy = j.Text("endedBy"), EndedLuck = j.Number("endedLuck"),
-            Options = j.List("options").Select(o => new Option { Win = o.Number("win"), Yours = o.Is("yours"), Plays = o.List("plays").Select(ToldPlay.FromJson).ToList() }).ToList(),
+            Options = j.List("options").Select(o => new Option { Win = o.Number("win"), Yours = o.Is("yours"), Swap = o.Is("swap"), Plays = o.List("plays").Select(ToldPlay.FromJson).ToList() }).ToList(),
         };
     }
 
@@ -126,7 +129,7 @@ namespace KrosPlus.Sim.Review
     public sealed class MatchReview
     {
         /// <summary>Raised when reviews come out differently: older ones are then made again.</summary>
-        public const int Engine = 5;
+        public const int Engine = 8;
 
         public int Me;
         public List<Moment> Moments = new List<Moment>();
@@ -160,6 +163,8 @@ namespace KrosPlus.Sim.Review
     /// <summary>Reviews one match on threads of its own.</summary>
     public sealed class Reviewer
     {
+        readonly Recording.Opening opening;              // null: the recording does not tell the mulligan
+        readonly int first;                              // the place of the first decision among the moments: the mulligan comes before it
         readonly List<Recording.Decision> decisions;
         readonly List<Recording.Noted> enemyDice;
         readonly Moment[] done;
@@ -173,7 +178,8 @@ namespace KrosPlus.Sim.Review
         volatile bool stop;
         volatile Exception error;
 
-        public int Total => decisions.Count + enemyDice.Count;
+        // The jobs: the mulligan, every decision, then its luck, then the enemy's dice. So the marks come first.
+        public int Total => first + 2 * decisions.Count + enemyDice.Count;
         public int Finished => finished;
         public Exception Error => error;
         /// <summary>The whole review, once it is complete.</summary>
@@ -189,11 +195,16 @@ namespace KrosPlus.Sim.Review
             decisions = recording.Decisions;
             enemyDice = recording.EnemyDice;
             lastEnd = recording.LastEnd;
-            done = new Moment[decisions.Count];
+            var names = deck.Select(i => Registry.NameOf(i)).Where(n => n != null).ToList();
+            opening = recording.Start;
+            if (opening != null) opening.Deck = names;
+            if (opening?.Swapped == null || opening.Hand.Count == 0 || opening.Gods.Contains(null) || opening.Hand.GroupBy(n => n).Any(n => names.Count(x => x == n.Key) < n.Count())) opening = null;
+            first = opening == null ? 0 : 1;
+            done = new Moment[first + decisions.Count];
             dice = new double[enemyDice.Count];
             taken = new bool[Total];
             Plan = decisions.Select(d => (d.Turn, d.Seq, d.End)).ToList();
-            var names = deck.Select(i => Registry.NameOf(i)).Where(n => n != null).ToList();
+            if (opening != null) Plan.Insert(0, (0, opening.Seq, opening.End));
             foreach (var d in decisions) { OwnDeck(d.Start, names); foreach (var n in d.Did) { OwnDeck(n.Before, names); if (n.After != null) OwnDeck(n.After, names); } }
             foreach (var n in decisions.SelectMany(d => new[] { d.Came, d.Ended }).Concat(new[] { lastEnd })) if (n != null) OwnDeck(n.Before, names);
             foreach (var n in enemyDice) { OwnDeck(n.Before, names); if (n.After != null) OwnDeck(n.After, names); }
@@ -229,8 +240,8 @@ namespace KrosPlus.Sim.Review
         {
             lock (taken)
             {
-                int i = Enumerable.Range(0, decisions.Count).Where(k => !taken[k]).OrderBy(k => decisions[k].End < Watching ? 1 : 0).DefaultIfEmpty(-1).First();
-                if (i < 0) i = Array.FindIndex(taken, decisions.Count, t => !t);
+                int i = Enumerable.Range(0, Plan.Count).Where(k => !taken[k]).OrderBy(k => Plan[k].End < Watching ? 1 : 0).DefaultIfEmpty(-1).First();
+                if (i < 0) i = Array.FindIndex(taken, Plan.Count, t => !t);
                 if (i >= 0) taken[i] = true;
                 return i;
             }
@@ -251,8 +262,10 @@ namespace KrosPlus.Sim.Review
                         lock (open) { if (finished == Total) return; if (open.Count == 0) Monitor.Wait(open, 50); }
                         continue;
                     }
-                    if (i < decisions.Count) { var m = Judge(decisions[i]); lock (done) done[i] = m; }
-                    else dice[i - decisions.Count] = Bot().PlayLuck(enemyDice[i - decisions.Count], me);
+                    int n = decisions.Count, luck = first + n, other = luck + n;
+                    if (i < luck) { var m = i < first ? Bot().Review(opening, me) : Judge(decisions[i - first]); lock (done) { done[i] = m; Monitor.PulseAll(done); } }
+                    else if (i < other) LuckOf(decisions[i - luck], first + i - luck);
+                    else dice[i - other] = Bot().PlayLuck(enemyDice[i - other], me);
                     if (Interlocked.Increment(ref finished) == Total) Finish();
                 }
             }
@@ -294,10 +307,9 @@ namespace KrosPlus.Sim.Review
             return b != null && Do(b);
         }
 
-        Moment Judge(Recording.Decision d)
+        // What was played in a decision, in the bot's terms.
+        List<Planner.Did> PlaysOf(Recording.Decision d)
         {
-            var bot = Bot();
-            var m = new Moment { Turn = d.Turn, Part = d.Part, Parts = d.Parts, Seq = d.Seq, End = d.End };
             var plays = new List<Planner.Did>();
             bool reserve = false;
             foreach (var n in d.Did)
@@ -311,19 +323,35 @@ namespace KrosPlus.Sim.Review
                 plays.Add(new Planner.Did { Uid = n.Uid, Reserve = reserve, Action = a, Choices = n.Choices, Told = ToldPlay.Of(g, me, a, reserve) });
                 reserve = false;
             }
-            var v = bot.Review(d.Start, me, plays, d.Last);
+            return plays;
+        }
+
+        Moment Judge(Recording.Decision d)
+        {
+            var bot = Bot();
+            var m = new Moment { Turn = d.Turn, Part = d.Part, Parts = d.Parts, Seq = d.Seq, End = d.End };
+            var plays = PlaysOf(d);
+            var rest = d.Last ? null : decisions.SkipWhile(x => x != d).Skip(1).TakeWhile(x => x.Turn == d.Turn).SelectMany(PlaysOf).ToList();
+            var v = bot.Review(d.Start, me, plays, d.Last, rest);
             (m.Mark, m.Best, m.Yours, m.Error, m.Checked, m.Gap, m.GapError, m.Why, m.Options) = (v.Mark, v.Yours.Win + v.Loss, v.Yours.Win, v.Error, v.Checked, v.Gap, v.GapError, v.Why, v.Options);
-            if (d.Drawn >= 0)
-            {
-                m.Drawn = Registry.Plain(d.Start.Players[me].Hand.First(c => c.Uid == d.Drawn).Name);
-                m.DrawLuck = bot.DrawLuck(d.Start, me, d.Drawn);
-            }
+            if (d.Drawn >= 0) m.Drawn = Registry.Plain(d.Start.Players[me].Hand.First(c => c.Uid == d.Drawn).Name);
             string By(Recording.Noted n) => n.Throwers.Count == 0 ? "dice" : string.Join(" and ", n.Throwers);
-            if (d.Came != null) (m.CameBy, m.CameLuck) = (By(d.Came), bot.EndLuck(d.Came, me));
-            if (d.Ended != null) (m.EndedBy, m.EndedLuck) = (By(d.Ended), bot.EndLuck(d.Ended, me));
-            var last = d.Did.LastOrDefault();
-            if (last != null && last.News && last.Card != null) m.PlayLuck = bot.PlayLuck(last, me);
+            if (d.Came != null) m.CameBy = By(d.Came);
+            if (d.Ended != null) m.EndedBy = By(d.Ended);
             return m;
+        }
+
+        void LuckOf(Recording.Decision d, int i)
+        {
+            var bot = Bot();
+            double draw = d.Drawn >= 0 ? bot.DrawLuck(d.Start, me, d.Drawn) : 0;
+            double came = d.Came != null ? bot.EndLuck(d.Came, me) : 0, ended = d.Ended != null ? bot.EndLuck(d.Ended, me) : 0;
+            var last = d.Did.LastOrDefault();
+            double play = last != null && last.News && last.Card != null ? bot.PlayLuck(last, me) : 0;
+            Moment m;
+            // another thread may still judge it
+            while (true) { lock (done) { m = done[i]; if (m != null) break; if (stop) return; Monitor.Wait(done, 50); } }
+            (m.DrawLuck, m.CameLuck, m.EndedLuck, m.PlayLuck) = (draw, came, ended, play);
         }
 
         void Finish()
@@ -333,7 +361,7 @@ namespace KrosPlus.Sim.Review
             for (int i = 0; i < r.Moments.Count; i++)
             {
                 var m = r.Moments[i];
-                if (!m.Bad) continue;
+                if (!m.Bad || m.Mulligan) continue;      // what the next turns bring hides what a mulligan cost
                 var later = r.Moments.Skip(i + 1).FirstOrDefault(x => x.Turn > m.Turn);
                 double? then = later != null ? later.Best - later.DrawLuck : won is bool w ? w ? 1 : 0 : (double?)null;
                 m.Then = then == null ? "" : then >= m.Best - Planner.SAME ? "missed" : then <= m.Yours + Planner.SAME ? "paid" : "";

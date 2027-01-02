@@ -21,10 +21,11 @@ namespace KrosPlus.Sim
             public Game State;
             public List<Pick> Picks = new List<Pick>();
             public double Extra, Value;                  // what the hints add; the score if the turn ended here
-            public string Key;
+            public string Key, First = "";               // the plays in words; the first of them
+            public string[] Sorted = new string[0];      // and all of them, in the order of the alphabet
             public double Sum;
             public int N;
-            public List<Did> Played;                     // the plays of a recording instead of Picks (Planner.Review.cs)
+            public List<Did> Played;                     // the plays of a recording, before Picks (Planner.Review.cs)
             public double Mean => N == 0 ? double.NegativeInfinity : Sum / N;
         }
 
@@ -89,7 +90,12 @@ namespace KrosPlus.Sim
 
         Pick Plan(Game real, int p, Stopwatch clock)
         {
-            var g = Imagine(real, p, SeedFor(real, p, 101));     // from here on nothing hidden is in reach
+            var g = Imagine(real, p, SeedFor(real, p, 101), lent: OnPlan == null);     // from here on nothing hidden is in reach
+            try { return Plan(real, g, p, clock); } finally { g.Return(); }
+        }
+
+        Pick Plan(Game real, Game g, int p, Stopwatch clock)
+        {
             var lines = Search(g, p);
             if (lines.Count == 0) return null;
             var win = lines.FirstOrDefault(l => l.Value >= WIN / 2);
@@ -224,7 +230,7 @@ namespace KrosPlus.Sim
         /// <summary>The most promising ways to play the rest of the turn, playing nothing included.</summary>
         List<Line> Search(Game g, int p)
         {
-            known = Knowledge(g, p);
+            known = Knowledge(g, p, known);
             var root = new Line { State = g, Key = "" };
             root.Value = ScoreState(g, p, false, null, null, 1).Value;
             var all = new List<Line> { root };
@@ -238,14 +244,20 @@ namespace KrosPlus.Sim
                 {
                     var s = Score(l.State, p, Candidates(l.State, p), 0.0);
                     // the best ways to play each card, then the best of all
-                    foreach (var x in s.GroupBy(x => x.Card.Uid).SelectMany(c => c.OrderByDescending(x => x.Gain).Take(3)).OrderByDescending(x => x.Gain).Take(3 * Policy.Beam))
-                        next.Add((l, x, x.Gain + l.Extra));
+                    var top = Top(s, 3);
+                    for (int i = 0; i < top.Count && i < 3 * Policy.Beam; i++) next.Add((l, top[i], top[i].Gain + l.Extra));
                     if (Policy.Ideas > 0) foreach (var c in s.GroupBy(x => x.Card.Uid).Where(c => c.Count() > 3))
                         foreach (var x in c.OrderByDescending(x => x.Gain).Skip(3).Select(x => (X: x, Z: After(l.State, p, x))).OrderByDescending(x => x.Z).Take(Policy.Ideas))
                             liked.Add((l, x.X, x.X.Gain + l.Extra));
                 }
                 beam = new List<Line>();
-                next = next.OrderByDescending(n => n.Value).ToList();
+                for (int i = 1; i < next.Count; i++)        // the highest first, equal ones as they came
+                {
+                    var n = next[i];
+                    int at = i;
+                    for (; at > 0 && next[at - 1].Value < n.Value; at--) next[at] = next[at - 1];
+                    next[at] = n;
+                }
                 int proposed = next.Count, room = Policy.Beam;
                 next.AddRange(liked.OrderByDescending(n => n.Value));
                 for (int n = 0; n < next.Count; n++)
@@ -257,19 +269,24 @@ namespace KrosPlus.Sim
                     var (from, play, value) = next[n];
                     var text = (play.NeedsReserve ? "reserve + " : "") + play.Card.Name + (play.Action.Cell.IsNone ? "" : " " + play.Action.Cell)
                                + (play.Action.Target.IsNone ? "" : " on " + from.State.DescribeTarget(play.Action.Target)) + (play.Choices == null ? "" : " choice " + play.Choices[0]);
-                    var key = string.Join("; ", from.Picks.Count == 0 ? new[] { text } : (from.Key + "; " + text).Split(new[] { "; " }, StringSplitOptions.None));
                     // the same plays in another order are one line: the order that looks best at its end
-                    var set = string.Join("; ", key.Split(new[] { "; " }, StringSplitOptions.None).OrderBy(x => x, StringComparer.Ordinal));
+                    var sorted = new string[from.Sorted.Length + 1];
+                    int place = from.Sorted.Length;
+                    for (; place > 0 && string.CompareOrdinal(from.Sorted[place - 1], text) > 0; place--) sorted[place] = from.Sorted[place - 1];
+                    sorted[place] = text;
+                    Array.Copy(from.Sorted, sorted, place);
+                    var set = string.Join("; ", sorted);
                     seen.TryGetValue(set, out var twin);
                     if (twin != null && value <= twin.Value + 1e-9) continue;
                     var state = from.State.Borrow(SeedFor(g, p, 500 + depth));
                     try
                     {
                         if (play.NeedsReserve) state.Act(GameAction.Reserve);
+                        state.Known();
                         state.Act(play.Action, play.Choices);
                     }
                     catch (IllegalPlayException) { state.Return(); continue; }
-                    var line = new Line { State = state, Key = key, Value = value, Extra = value - Raw(state, p) };
+                    var line = new Line { State = state, Key = from.Picks.Count == 0 ? text : from.Key + "; " + text, First = from.Picks.Count == 0 ? text : from.First, Sorted = sorted, Value = value, Extra = value - Raw(state, p) };
                     line.Picks.AddRange(from.Picks);
                     line.Picks.Add(AsPick(play));
                     if (twin != null) { all.Remove(twin); beam.Remove(twin); }
@@ -281,10 +298,40 @@ namespace KrosPlus.Sim
             }
             // The best looking lines, but not all with the same first play.
             var ranked = all.OrderByDescending(l => l.Value).ToList();
-            var chosen = ranked.GroupBy(l => l.Picks.Count == 0 ? "" : l.Key.Split(';')[0]).SelectMany(x => x.Take(Policy.Wide > 0 ? 100 : 3)).OrderByDescending(l => l.Value).Take(Math.Max(Policy.Wide, Policy.Lines)).ToList();
+            var chosen = ranked.GroupBy(l => l.First).SelectMany(x => x.Take(Policy.Wide > 0 ? 100 : 3)).OrderByDescending(l => l.Value).Take(Math.Max(Policy.Wide, Policy.Lines)).ToList();
             if (!chosen.Contains(root)) chosen.Add(root);
-            foreach (var l in all) { l.State.Return(); l.State = null; }
+            foreach (var l in all) { if (l != root) l.State.Return(); l.State = null; }        // g is the caller's
             return chosen;
+        }
+
+        /// <summary>The best few ways to play each card, all together by their gain.</summary>
+        static List<Scored> Top(List<Scored> all, int each)
+        {
+            var top = new List<Scored>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                int uid = all[i].Card.Uid, from = top.Count;
+                bool had = false;
+                for (int k = 0; k < i && !had; k++) had = all[k].Card.Uid == uid;
+                if (had) continue;
+                for (int k = i; k < all.Count; k++)
+                {
+                    if (all[k].Card.Uid != uid) continue;
+                    int at = top.Count;
+                    while (at > from && top[at - 1].Gain < all[k].Gain) at--;
+                    if (at - from >= each) continue;
+                    top.Insert(at, all[k]);
+                    if (top.Count - from > each) top.RemoveAt(top.Count - 1);
+                }
+            }
+            for (int i = 1; i < top.Count; i++)
+            {
+                var s = top[i];
+                int at = i;
+                for (; at > 0 && top[at - 1].Gain < s.Gain; at--) top[at] = top[at - 1];
+                top[at] = s;
+            }
+            return top;
         }
 
         double Raw(Game state, int p) => state.Phase == "play" && state.Active != p ? Evaluate(state, p, Policy, known) : ScoreState(state, p, false, null, null, 1).Value;
@@ -298,9 +345,27 @@ namespace KrosPlus.Sim
 
         void PlayForward(Game real, int p, List<Line> lines, int start, int each, Stopwatch clock)
         {
+            if (Threads <= 1)                                // the same, one world after the other
+            {
+                for (int k = start; k < start + each; k++)
+                {
+                    Game world = null;
+                    foreach (var l in lines)
+                    {
+                        if (limit > 0 && k > start && clock.ElapsedMilliseconds > limit) break;
+                        world ??= Imagine(real, p, SeedFor(real, p, 1000 + k), lent: true);
+                        var g = world.Twin();
+                        double r = Playout(g, p, l);
+                        g.Return();
+                        l.Sum += r; l.N++;
+                    }
+                    world?.Return();
+                }
+                return;
+            }
             var jobs = (from k in Enumerable.Range(start, each) from l in lines select (Line: l, K: k)).ToList();
             var results = new double?[jobs.Count];
-            var worlds = Worlds(each, k => Imagine(real, p, SeedFor(real, p, 1000 + start + k)));
+            var worlds = Worlds(each, k => Imagine(real, p, SeedFor(real, p, 1000 + start + k), lent: true));
             void Work(int i)
             {
                 if (limit > 0 && clock.ElapsedMilliseconds > limit && jobs[i].K > start) return;
@@ -308,15 +373,12 @@ namespace KrosPlus.Sim
                 results[i] = Playout(g, p, jobs[i].Line);
                 g.Return();
             }
-            if (Threads <= 1) for (int i = 0; i < jobs.Count; i++) Work(i);
-            else
-            {
-                int next = -1;
-                var threads = Enumerable.Range(0, Threads).Select(_ => new Thread(() => { for (int i; (i = Interlocked.Increment(ref next)) < jobs.Count;) Work(i); }, 4 * 1024 * 1024)
-                    { IsBackground = true, Priority = ThreadPriority.BelowNormal }).ToList();
-                foreach (var t in threads) t.Start();
-                foreach (var t in threads) t.Join();
-            }
+            int next = -1;
+            var threads = Enumerable.Range(0, Threads).Select(_ => new Thread(() => { for (int i; (i = Interlocked.Increment(ref next)) < jobs.Count;) Work(i); }, 4 * 1024 * 1024)
+                { IsBackground = true, Priority = ThreadPriority.BelowNormal }).ToList();
+            foreach (var t in threads) t.Start();
+            foreach (var t in threads) t.Join();
+            foreach (var w in worlds) if (w.IsValueCreated) w.Value.Return();
             for (int i = 0; i < jobs.Count; i++) if (results[i] is double r) { jobs[i].Line.Sum += r; jobs[i].Line.N++; }
         }
 
@@ -325,7 +387,7 @@ namespace KrosPlus.Sim
         {
             int took = Lost(g, 1 - p), lost = Lost(g, p);
             if (line.Played != null) PlayRecorded(g, p, line.Played);
-            else foreach (var pick in line.Picks)
+            foreach (var pick in line.Picks)
             {
                 if (g.Phase != "play" || g.Active != p) break;
                 try
@@ -335,13 +397,17 @@ namespace KrosPlus.Sim
                 }
                 catch (IllegalPlayException) { break; }          // luck went another way than in the search
             }
-            var mine = quick.Clone();
-            mine.Aggression = Policy.Aggression; mine.CursePolicy = Policy.CursePolicy; mine.ComboPatience = Policy.ComboPatience;
-            var bots = new[] { new Bot(quick), new Bot(quick) };
-            bots[p] = new Bot(mine);
             bool network = Policy.JudgedBy == "network";
-            if (network) foreach (var b in bots) b.NetPick = Policy.Reply;
+            Bot[] bots = null;                               // most playouts only end the turn
             if (careful) bots = new Bot[] { new Planner(second) { Book = Book }, new Planner(second) { Book = Book } };
+            else if (finish || horizon > 0)
+            {
+                var mine = quick.Clone();
+                mine.Aggression = Policy.Aggression; mine.CursePolicy = Policy.CursePolicy; mine.ComboPatience = Policy.ComboPatience;
+                bots = new[] { new Bot(quick), new Bot(quick) };
+                bots[p] = new Bot(mine);
+                if (network) foreach (var b in bots) b.NetPick = Policy.Reply;
+            }
             if (finish && g.Phase == "play" && g.Active == p) { if (careful) TurnOf(g, bots[p]); else bots[p].Imagined(g, p); }
             if (g.Phase == "play" && g.Active == p) g.Act(GameAction.End);
             int turns = 0;
@@ -359,7 +425,7 @@ namespace KrosPlus.Sim
         }
         static readonly Policy plain = new Policy();
         /// <summary>The life that a side's Dofus are short of.</summary>
-        static int Lost(Game g, int p) => g.Dofus[p].Sum(d => Game.DOFUS_LIFE - Math.Max(0, d.Life));
+        static int Lost(Game g, int p) { int n = 0; foreach (var d in g.Dofus[p]) n += Game.DOFUS_LIFE - Math.Max(0, d.Life); return n; }
 
         // ---- what is hidden --------------------------------------------------------------------
 
@@ -367,40 +433,78 @@ namespace KrosPlus.Sim
         /// A copy of the match where all that p cannot know is a guess: the other hand and deck are dealt from a
         /// deck of that god which fits the cards seen so far, and the hidden Dofus are dealt again.
         /// </summary>
-        Game Imagine(Game g, int p, ulong seed)
+        Game Imagine(Game g, int p, ulong seed, bool lent = false)
         {
             int o = 1 - p;
-            var v = g.Clone(seed);
+            var v = lent ? g.Borrow(seed) : g.Clone(seed);
             var them = v.Players[o];
-            var seen = them.Discard.Concat(v.Minions.Where(m => m.Owner == o).Select(m => m.Card)).Concat(them.Hand.Concat(them.Deck).Where(c => c.Shown).Select(c => c.Name)).ToList();
+            List<Card> hand = them.Hand, deck = them.Deck;
+            var seen = new List<string>(them.Discard);
+            foreach (var m in v.Minions) if (m.Owner == o) seen.Add(m.Card);
+            foreach (var c in hand) if (c.Shown) seen.Add(c.Name);
+            foreach (var c in deck) if (c.Shown) seen.Add(c.Name);
             var pool = GuessDeck(v.Rng, v.Gods[o], seen);
             v.Rng.Shuffle(pool);
             int i = 0;
-            foreach (var c in them.Hand.Concat(them.Deck))
+            for (int k = 0; k < hand.Count + deck.Count; k++)
             {
+                var c = k < hand.Count ? hand[k] : deck[k - hand.Count];
                 if (c.Shown) continue;
                 c.Name = pool[i++ % pool.Count];
                 c.CostSet = null;
             }
-            var hidden = v.Dofus[o].Where(d => !d.Revealed && !d.Destroyed).ToList();
-            var real = hidden.Select(d => d.Real).OrderBy(x => x).ToList();     // from a fixed order, so that the true one does not even change the luck of a guess
+            // from a fixed order, the fakes first, so that the true one does not even change the luck of a guess
+            var real = new List<bool>(Game.ROWS);
+            foreach (var d in v.Dofus[o]) if (!d.Revealed && !d.Destroyed) { if (d.Real) real.Add(true); else real.Insert(0, false); }
             v.Rng.Shuffle(real);
-            for (int k = 0; k < hidden.Count; k++) hidden[k].Real = real[k];
+            int at = 0;
+            foreach (var d in v.Dofus[o]) if (!d.Revealed && !d.Destroyed) d.Real = real[at++];
             return v;
         }
 
+        /// <summary>The decks that may be behind the cards seen, and what is left of each. One decision asks dozens of times.</summary>
+        sealed class Guess
+        {
+            public string God;
+            public List<string> Seen;
+            public IReadOnlyList<Deck> Book;
+            public List<Deck> Decks;
+            public double[] Weights;
+            public double Sum;
+            public List<string>[] Left;
+        }
+        volatile Guess guess;                            // never changed but for Left, as several threads may read it
+
         List<string> GuessDeck(Rng rng, string god, List<string> seen)
         {
-            var decks = Book.Where(d => d.God == god).ToList();
-            if (decks.Count == 0) decks = (Book.Count > 0 ? Book : Deck.BuiltIn).ToList();
-            var names = seen.Distinct().ToList();
-            var weights = decks.Select(d => Math.Pow(2.0, names.Count(d.Cards.Contains))).ToList();
-            double at = rng.Randrange(1 << 20) / (double)(1 << 20) * weights.Sum();
+            var g = guess;
+            if (g == null || g.God != god || g.Book != Book || !Same(g.Seen, seen))
+            {
+                var decks = Book.Where(d => d.God == god).ToList();
+                if (decks.Count == 0) decks = (Book.Count > 0 ? Book : Deck.BuiltIn).ToList();
+                var names = seen.Distinct().ToList();
+                var weights = decks.Select(d => Math.Pow(2.0, names.Count(d.Has))).ToArray();
+                guess = g = new Guess { God = god, Seen = seen, Book = Book, Decks = decks, Weights = weights, Sum = weights.Sum(), Left = new List<string>[decks.Count] };
+            }
+            double at = rng.Randrange(1 << 20) / (double)(1 << 20) * g.Sum;
             int k = 0;
-            while (k < decks.Count - 1 && (at -= weights[k]) >= 0) k++;
-            var left = decks[k].Cards.ToList();
-            foreach (var n in seen) left.Remove(n);
-            return left.Count > 0 ? left : decks[k].Cards.ToList();
+            while (k < g.Decks.Count - 1 && (at -= g.Weights[k]) >= 0) k++;
+            var left = g.Left[k];
+            if (left == null)
+            {
+                left = g.Decks[k].Cards.ToList();
+                foreach (var n in seen) left.Remove(n);
+                if (left.Count == 0) left = g.Decks[k].Cards.ToList();
+                g.Left[k] = left;
+            }
+            return new List<string>(left);
+        }
+
+        static bool Same(List<string> a, List<string> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++) if (a[i] != b[i]) return false;
+            return true;
         }
     }
 }

@@ -168,9 +168,17 @@ namespace KrosPlus
 
         // Only the match itself: rank, quests, rewards and chat are not part of a replay.
         static bool Replayable(string type) =>
-            type.StartsWith("Ankama.OMG.Games.", StringComparison.Ordinal)
+            matchProtocols.Any(p => type.StartsWith(p, StringComparison.Ordinal))
+            && !type.EndsWith(".FastChatEvent", StringComparison.Ordinal)
             && !type.EndsWith(".DungeonRewardsEvent", StringComparison.Ordinal)
             && !type.Contains("Tutorial");
+
+        // Only what the fight of a spectator takes: the replay waits half a minute for any other message. An emote is one
+        // (spectators have no emote UI), and so are news of the shop, a draft or the next match that came in meanwhile.
+        static readonly string[] matchProtocols =
+        {
+            "Ankama.OMG.Games.GamesPublicProtocol.", "Ankama.OMG.Games.GamesInitPublicProtocol.", "Ankama.OMG.Games.GamesPlayingPublicProtocol.",
+        };
 
         static readonly Dictionary<string, MessageParser> parsers = new Dictionary<string, MessageParser>();
         static MessageParser Parser(string typeName)
@@ -222,6 +230,7 @@ namespace KrosPlus
             Paused = false;
             EndJump();
             FightObjectMovedExecutor.Instance.OnAfterMove -= PutInPlace;
+            if (Active) DropLoose();
             ReplayHidden.Clear();
             Drop(conn);
             conn = null;
@@ -354,23 +363,41 @@ namespace KrosPlus
         static bool ShowMulliganChoice(MulliganChoiceCmd choice)
         {
             if (choice == null || choice.CardIds.Count == 0) return true;
-            var ui = UICreator.Instance != null ? UICreator.Instance.GetUI<MulliganUI>(ResourcesLoader.UIMenu.MulliganUI) : null;
-            if (ui == null || !(mulliganCards?.GetValue(ui) is IList cards) || cards.Count == 0) return false;
+            var dealt = Dealt();
+            if (dealt == null) return false;
+            var ui = MulliganScreen;
             var prefab = removeMark?.GetValue(ui) as GameObject;
             var chosen = new HashSet<int>(choice.CardIds);
-            foreach (var card in cards)
+            foreach (var (card, view, controller) in dealt)
             {
-                var t = card.GetType();
-                var controller = t.GetProperty("Controller")?.GetValue(card) as MulliganCardViewController;
-                if (controller == null) return false;                       // not dealt yet
-                var view = t.GetProperty("CardView")?.GetValue(card) as CardView;
-                if (view == null || !chosen.Contains(view.CardInstanceId.Value) || controller.Selected) continue;
-                if (prefab != null) t.GetMethod("SetMark")?.Invoke(card, new object[] { UnityEngine.Object.Instantiate(prefab) });
+                if (!chosen.Contains(view.CardInstanceId.Value) || controller.Selected) continue;
+                if (prefab != null) card.GetType().GetMethod("SetMark")?.Invoke(card, new object[] { UnityEngine.Object.Instantiate(prefab) });
                 controller.Selected = true;
             }
             ui.CancelCardSound?.Invoke();
             return true;
         }
+
+        static MulliganUI MulliganScreen => UICreator.Instance != null ? UICreator.Instance.GetUI<MulliganUI>(ResourcesLoader.UIMenu.MulliganUI) : null;
+
+        // The cards of the mulligan screen, as they were dealt. Null: it is not there, or still dealing, or the choice was made.
+        static List<(object Card, CardView View, MulliganCardViewController Controller)> Dealt()
+        {
+            var ui = MulliganScreen;
+            if (ui == null || !(mulliganCards?.GetValue(ui) is IList cards) || cards.Count == 0) return null;
+            var all = new List<(object, CardView, MulliganCardViewController)>();
+            foreach (var card in cards)
+            {
+                var controller = card.GetType().GetProperty("Controller")?.GetValue(card) as MulliganCardViewController;
+                var view = card.GetType().GetProperty("CardView")?.GetValue(card) as CardView;
+                if (controller == null || view == null) return null;
+                all.Add((card, view, controller));
+            }
+            return all;
+        }
+
+        /// The cards that wait for the choice of the mulligan, in the order they were dealt; empty when none do.
+        public static List<CardView> MulliganCards() => Dealt()?.Select(c => c.View).ToList() ?? new List<CardView>();
 
         // Hands one message to the game's frames, like the real connection does.
         bool Deliver(IMessage m)

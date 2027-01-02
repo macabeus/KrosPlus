@@ -76,6 +76,7 @@ namespace KrosPlus
             UICreator.Instance.UnloadUI(ResourcesLoader.UIMenu.FrontGameUI);
             if (OmgMain.MatchTooltipFactory != null) UnityEngine.Object.Destroy(OmgMain.MatchTooltipFactory.gameObject);
             if (OmgMain.Playground != null) UnityEngine.Object.Destroy(OmgMain.Playground.gameObject);
+            Replayer.DropLoose();
             yield return null;
             OmgMain.MatchTooltipFactory = null;
             OmgMain.Playground = null;

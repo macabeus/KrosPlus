@@ -116,11 +116,11 @@ see you in the menu as before.
 ![A replay: the bar at the top, and the opponent's cards face up in their hand](docs/images/replay.jpg)
 
 The replay also goes over your plays, like the review of a chess match; it starts by itself. The offline bot
-judges each of your turns by what you could know then, never by the hidden cards or by how it turned out: a chart shows your
-chance to win over the match, with marks for mistakes (?), blunders (??), great (!) and brilliant (!!) plays. The arrows go a turn back or on, and a click
+judges your mulligan and each of your turns by what you could know then, never by the hidden cards or by how it turned out: a chart shows your
+chance to win over the match, with marks for mistakes (?), blunders (??), great (!) and brilliant (!!) plays. The arrows go a turn back or on, the first one back to the mulligan, and a click
 on the line goes to that turn. Click a mark and the
 replay goes there: you see the board as it was, then your play, and then a card with what you could play, the chance of each choice, why
-the better one is better, and how much was luck. After a mistake the numbers on the board show the better choice. Hold the mouse over a choice to see its cards on the board: blue where a card is played, pink its target (row 1 is at the top left). When a card draws, rolls a die, shows a Dofus or does something random in the middle of your turn, the card shows the turn in steps: your choice, what the card told you, and your choice after that. The same card comes by itself when the replay passes a mark; **?** keeps it open for every turn, marked or not. The first review of a match takes a minute or two while you
+the better one is better, and how much was luck. After a mistake the numbers on the board show the better choice. Hold the mouse over a choice to see its cards on the board: blue where a card is played, pink its target (row 1 is at the top left); in the mulligan, a round arrow on the cards to replace. When a card draws, rolls a die, shows a Dofus or does something random in the middle of your turn, the card shows the turn in steps: your choice, what the card told you, and your choice after that. The same card comes by itself when the replay passes a mark; **?** keeps it open for every turn, marked or not. The first review of a match takes a minute or two while you
 watch, then it is saved. It judges as well as the bot plays, so take it as a second opinion. Only finished matches can be reviewed.
 
 When a match of any kind ends, offline ones included, the result screen shows its numbers beside the

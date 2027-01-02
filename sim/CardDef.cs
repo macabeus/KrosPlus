@@ -15,6 +15,33 @@ namespace KrosPlus.Sim
         public bool Gives(string kw) => Keywords != null && Array.IndexOf(Keywords, kw) >= 0;
     }
 
+    /// <summary>The bonuses of the cards, made once: auras are asked thousands of times in every look-ahead.</summary>
+    static class Given
+    {
+        public static readonly Bonus
+            Attack1 = new Bonus { Attack = 1 },
+            Attack1FirstStrike = new Bonus { Attack = 1, Keywords = new[] { "first_strike" } },
+            Attack1Range1 = new Bonus { Attack = 1, Range = 1 },
+            Attack2 = new Bonus { Attack = 2 },
+            Attack2FirstStrike = new Bonus { Attack = 2, Keywords = new[] { "first_strike" } },
+            Attack2Mp1 = new Bonus { Attack = 2, Mp = 1 },
+            Attack2Resistance1 = new Bonus { Attack = 2, Resistance = 1 },
+            AttackLess1 = new Bonus { Attack = -1 },
+            FirstStrike = new Bonus { Keywords = new[] { "first_strike" } },
+            FirstStrikeUntargetable = new Bonus { Keywords = new[] { "first_strike", "untargetable" } },
+            Irremovable = new Bonus { Keywords = new[] { "irremovable" } },
+            Mp1 = new Bonus { Mp = 1 },
+            Mp2Untargetable = new Bonus { Mp = 2, Keywords = new[] { "untargetable" } },
+            Mp3 = new Bonus { Mp = 3 },
+            Piercing = new Bonus { Keywords = new[] { "piercing" } },
+            Range2 = new Bonus { Range = 2 },
+            Resistance1 = new Bonus { Resistance = 1 },
+            Resistance2 = new Bonus { Resistance = 2 },
+            ReturnsOnDeath = new Bonus { Keywords = new[] { "returns_on_death" } },
+            Untargetable = new Bonus { Keywords = new[] { "untargetable" } },
+            Vulnerability1 = new Bonus { Vulnerability = 1 };
+    }
+
     /// <summary>What a card tells the bot, where its look-ahead cannot see it. All optional.</summary>
     public sealed class Hint
     {
@@ -76,6 +103,23 @@ namespace KrosPlus.Sim
         public bool EffectIgnored;
         /// <summary>The file that defines it, for `krosplus sim cards`.</summary>
         public string DefinedIn;
+
+        /// <summary>What it has, as bits: looked up far more often than anything else. A card is complete before the first match.</summary>
+        [Flags] internal enum Has
+        {
+            Known = 1, Aura = 2, CostAura = 4, StartOfTurn = 8, EndOfTurn = 16, AfterWalk = 32, Announced = 64, Played = 128, Replaces = 256,
+            Shields = 512, SeesDamage = 1024, Standing = 2048, Enters = 4096, Deaths = 8192, Draws = 16384, Wall = 32768, Curse = 65536,
+        }
+        Has has;
+        internal Has Marks => has != 0 ? has : has = Has.Known
+            | (Aura != null ? Has.Aura : 0) | (CostAura != null ? Has.CostAura : 0) | (OnStartOfTurn != null ? Has.StartOfTurn : 0) | (OnEndOfTurn != null ? Has.EndOfTurn : 0)
+            | (OnAfterWalk != null ? Has.AfterWalk : 0) | (OnCardAnnounced != null ? Has.Announced : 0) | (OnCardPlayed != null ? Has.Played : 0)
+            | (ReplaceEntering != null ? Has.Replaces : 0) | (ModifyDamage != null ? Has.Shields : 0) | (OnAnyDamage != null ? Has.SeesDamage : 0)
+            | (StandingArmor != null ? Has.Standing : 0) | (OnAllyEnter != null || OnAnyEnter != null || Counts ? Has.Enters : 0)
+            | (OnKill != null || OnAnyDeath != null || SeesFallen ? Has.Deaths : 0) | (OnDraw != null ? Has.Draws : 0)
+            | (Keywords.Contains("wall") ? Has.Wall : 0) | (Tags.Contains("curse") ? Has.Curse : 0);
+        internal bool IsWall => (Marks & Has.Wall) != 0;
+        internal bool IsCurse => (Marks & Has.Curse) != 0;
 
         // ---- target of a spell, or of a minion's APPEARANCE
 

@@ -47,7 +47,7 @@ namespace KrosPlus.Sim
         /// <summary>A White Larva: prisms are used up for nothing, but not the one it is played on (recorded).</summary>
         protected bool PrismsOff(Minion m)
         {
-            foreach (var o in Minions) if (o.Carries("prisms_off") && !o.Silenced && o.Alive && (o != m || m.EnteredTurn < TurnId)) return true;
+            for (int i = 0; i < Minions.Count; i++) if (Minions[i] is var o && o.Carries("prisms_off") && !o.Silenced && o.Alive && (o != m || m.EnteredTurn < TurnId)) return true;
             return false;
         }
 
@@ -77,7 +77,7 @@ namespace KrosPlus.Sim
             string asked = name;
             int by = 0;
             // lasting replacements ("your X are Y while this is in play") act before anything sees X
-            foreach (var o in Each())
+            if (Minions.May(CardDef.Has.Replaces)) foreach (var o in Each())
                 if (o.Alive && leaving?.Contains(o) != true && Of(o, o.Def.ReplaceEntering) is Func<Game, Minion, int, string, string, string> h)
                 {
                     string other;
@@ -90,11 +90,12 @@ namespace KrosPlus.Sim
                         break;
                     }
                 }
-            var m = new Minion(++uid, name, owner, cell.Col, cell.Row, enteredTurn ?? TurnId) { Replaced = asked != name, Asked = asked != name ? asked : null, AskedBy = by };
+            var m = NewMinion(name, owner, cell, enteredTurn ?? TurnId);
+            (m.Replaced, m.Asked, m.AskedBy) = (asked != name, asked != name ? asked : null, by);
             if (how == "transform" && merged is (int attack, int life, int mp)) { merged = null; m.Attack = attack; m.Life = m.MaxLife = life; m.Mp = mp; }
             Minions.Add(m);
             Grid.Put(cell, m);
-            if (how != "play") Ev($"      + <{owner}> gets {name} at {cell}");
+            if (how != "play" && Logging) Ev($"      + <{owner}> gets {name} at {cell}");
             // What lies on the cell of a card just played, a Glyph aside, acts after its APPEARANCE.
             var under = how == "play" ? Objects[cell] : null;
             if (under?.Name == "Glyph") under = null;
@@ -105,6 +106,13 @@ namespace KrosPlus.Sim
             if (how == "play") waiting = (m, under);
             if (fire) FireEnter(m, how);
             return m;
+        }
+
+        Minion NewMinion(string name, int owner, Cell cell, int entered)
+        {
+            if (copies == null) return new Minion(++uid, name, owner, cell.Col, cell.Row, entered);
+            if (usedCopies == copies.Count) copies.Add(new Minion(0, name, owner, cell.Col, cell.Row, entered));
+            return copies[usedCopies++].Renew(++uid, name, owner, cell.Col, cell.Row, entered);
         }
 
         (Minion M, GroundObject Under) waiting;
@@ -124,7 +132,7 @@ namespace KrosPlus.Sim
         /// <summary>What answers a played minion after its APPEARANCE.</summary>
         void LateAnswers(Minion m)
         {
-            foreach (var o in Each())
+            if (Minions.May(CardDef.Has.Enters)) foreach (var o in Each())
                 if (o != m && o.Alive && m.OnBoard && o.Def.AnswersLast && o.Owner == m.Owner && Of(o, o.Def.OnAllyEnter) is Action<Game, Minion, Minion, string> h) using (Acting(o)) h(this, o, m, "play");
         }
 
@@ -132,7 +140,7 @@ namespace KrosPlus.Sim
         {
             Standing();
             using var answers = Answering(m, Happened.Came);
-            foreach (var o in Each())
+            if (Minions.May(CardDef.Has.Enters)) foreach (var o in Each())
             {
                 if (o == m || !o.Alive || !m.OnBoard || o.Def.Counts && counted != null && counted.TryGetValue((o.Uid, m.Uid), out int n) && n == 0) continue;
                 if (o.Def.Counts && counted != null && counted.ContainsKey((o.Uid, m.Uid))) { if (!o.Silenced) Count(o, m, true); continue; }
@@ -181,7 +189,7 @@ namespace KrosPlus.Sim
         /// <summary>AR held "as long as" something is true comes and goes with it.</summary>
         protected void Standing(Minion but = null)
         {
-            foreach (var m in Minions)
+            if (Minions.May(CardDef.Has.Standing)) foreach (var m in Minions)
             {
                 if (m.Def.StandingArmor == null || m == but) continue;
                 int had = m.Counters.Int("standing"), now = m.Silenced ? 0 : m.Def.StandingArmor(this, m);
@@ -435,12 +443,19 @@ namespace KrosPlus.Sim
         {
             if (!m.Alive) return null;
             int d = Direction(m.Owner);
-            var mates = Minions.Where(o => o != m && o.Alive && o.Owner == m.Owner && Math.Abs(o.Row - m.Row) == 1
-                                           && (o.Col - m.Col) * d >= 0 && HasKw(o, "rallying")).ToList();
-            if (mates.Count == 0) return null;
-            var to = mates.OrderBy(o => (o.Col - m.Col) * d).ThenBy(o => o.Uid).First();
+            List<Minion> mates = null;
+            Minion to = null;                                // the nearest, the oldest of these
+            foreach (var o in Minions)
+            {
+                if (o == m || !o.Alive || o.Owner != m.Owner || Math.Abs(o.Row - m.Row) != 1 || (o.Col - m.Col) * d < 0 || !HasKw(o, "rallying")) continue;
+                (mates ??= new List<Minion>()).Add(o);
+                if (to == null || (o.Col - to.Col) * d < 0 || o.Col == to.Col && o.Uid < to.Uid) to = o;
+            }
+            if (to == null) return null;
             while (m.Alive && m.Col != to.Col && !Grid.Has(m.Col + d, m.Row) && m.Col + d >= 1 && m.Col + d <= 8) Place(m, m.Col + d, m.Row);
-            foreach (var o in new[] { to }.Concat(mates.Where(o => o != to && o.Alive && o.Col == m.Col)).ToList())
+            mates.RemoveAll(o => o == to || !o.Alive || o.Col != m.Col);
+            mates.Insert(0, to);
+            foreach (var o in mates)
             {
                 if (m.Alive && Of(m, m.Def.OnRally) is Action<Game, Minion, Minion> h) using (Acting(m)) h(this, m, o);
                 if (o.Alive && m.Col == o.Col && Of(o, o.Def.OnRallied) is Action<Game, Minion, Minion> g) using (Acting(o)) g(this, o, m);
@@ -529,7 +544,7 @@ namespace KrosPlus.Sim
             return amount;
         }
 
-        bool Shields() { foreach (var o in Minions) if (o.Def.ModifyDamage != null) return true; return false; }
+        bool Shields() { if (Minions.May(CardDef.Has.Shields)) foreach (var o in Minions) if (o.Def.ModifyDamage != null) return true; return false; }
 
         /// <summary>A stunned minion that is hurt wakes up at once (every recorded one that survived: Uppercut, fights).</summary>
         void Wake(Minion m)
@@ -676,7 +691,7 @@ namespace KrosPlus.Sim
                         var outer = fallen;
                         fallen = none;
                         foreach (var (m, _, _) in hits)
-                            if (m.Life <= 0 && m.OnBoard && !fallen.Contains(m)) { if (fallen == none) fallen = new List<Minion>(); fallen.Add(m); }
+                            if (m.Life <= 0 && m.OnBoard && !fallen.Contains(m)) { if (fallen == none) fallen = SpareList(); fallen.Add(m); }
                         using (Mourning(fallen))
                         for (int i = 0; i < hits.Count; i++)
                         {
@@ -693,26 +708,28 @@ namespace KrosPlus.Sim
                             using var answers = Answering(m, Happened.Hit);
                             if (amount == 0) continue;
                             if (there && Of(m, m.Def.OnDamage) is Action<Game, Minion, int, Source> h) using (Acting(m)) h(this, m, amount, source);
-                            foreach (var o in Each())
+                            if (Minions.May(CardDef.Has.SeesDamage)) foreach (var o in Each())
                                 if (o != m && o.Alive && Of(o, o.Def.OnAnyDamage) is Action<Game, Minion, Minion, int, Source> g)
                                     using (Acting(o)) g(this, o, m, amount, source);
                             // What an answer hits is settled, deaths too, before the next one answers (recorded: Burning Blood and Sacrier's Foot
                             // with Enklarver and Barry, Meowxchange).
                             if (pendingHits.Count > 0 && i + 1 < hits.Count) { settling = false; Settle(); settling = true; }
                         }
+                        Spare(fallen);
                         fallen = outer;
                         hits.Clear();
                         spareHits = hits;
                         continue;
                     }
                     if (!AnyDown()) break;
-                    var dead = new List<Minion>();       // in the order they were killed
+                    var dead = SpareList();               // in the order they were killed
                     foreach (var m in Minions)
                         if (m.Life <= 0) { int at = dead.Count; while (at > 0 && dead[at - 1].KillNo > m.KillNo) at--; dead.Insert(at, m); }
                     foreach (var m in dead) { Remove(m); m.Dead = true; }
                     var before = fallen;
                     fallen = dead;
                     using (Mourning(dead)) foreach (var m in dead) Die(m);
+                    Spare(dead);
                     fallen = before;
                 }
             }
@@ -721,9 +738,14 @@ namespace KrosPlus.Sim
 
         bool AnyDown()
         {
-            foreach (var m in Minions) if (m.Life <= 0) return true;
+            for (int i = 0; i < Minions.Count; i++) if (Minions[i].Life <= 0) return true;
             return false;
         }
+
+        // A look-ahead uses the lists of the dead again; the client's match may keep them.
+        List<Minion> spareList;
+        List<Minion> SpareList() { var l = spareList ?? new List<Minion>(); spareList = null; return l; }
+        void Spare(List<Minion> l) { if (copies == null || l == none) return; l.Clear(); spareList = l; }
 
         static readonly List<Minion> none = new List<Minion>();
         List<Minion> fallen = none;
@@ -843,7 +865,7 @@ namespace KrosPlus.Sim
             }
             List<Minion> all = Minions;
             foreach (var x in fallen) if (x.Def.SeesFallen && !all.Contains(x)) { if (all == Minions) all = new List<Minion>(Minions); all.Add(x); }
-            foreach (var o in new Snapshot(all))
+            if (Minions.May(CardDef.Has.Deaths)) foreach (var o in new Snapshot(all))
             {
                 if (o == m) continue;
                 if (o.Uid > m.Uid && !m.Def.Rests) Own();
@@ -1060,7 +1082,7 @@ namespace KrosPlus.Sim
             Stats?[p].Drawn.Add((Round, c.Name));
             if (!quiet && Logging) EvTo(p, $"    <{p}> draws {c.Name}", $"    <{p}> draws a card");
             c.Def.OnAddToHand?.Invoke(this, p, c);
-            foreach (var o in Each())
+            if (Minions.May(CardDef.Has.Draws)) foreach (var o in Each())
                 if (o.Alive && Of(o, o.Def.OnDraw) is Action<Game, Minion, int> h) using (Drew(c)) using (Acting(o)) h(this, o, p);
         }
 

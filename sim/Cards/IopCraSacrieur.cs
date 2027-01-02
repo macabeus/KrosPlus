@@ -85,7 +85,7 @@ namespace KrosPlus.Sim.Cards
             // appeared is gone once Arpagone has died, and m13 t10 it takes 1 damage
             foreach (var o in game.Minions)
             {
-                if (o != me && o.Owner == me.Owner && o.Alive && game.HasTag(o, "forgotten")) return new Bonus { Resistance = 2 };
+                if (o != me && o.Owner == me.Owner && o.Alive && game.HasTag(o, "forgotten")) return Given.Resistance2;
             }
             return null;
         }
@@ -119,7 +119,7 @@ namespace KrosPlus.Sim.Cards
         {
             foreach (var o in game.Minions)
             {
-                if (o != me && o.Life < o.MaxLife) return new Bonus { Attack = 1 };
+                if (o != me && o.Life < o.MaxLife) return Given.Attack1;
             }
             return null;
         }
@@ -446,7 +446,7 @@ namespace KrosPlus.Sim.Cards
         static Bonus ImpalerAura(Game game, Minion me, Minion other)
         {
             if (other.Owner != me.Owner && game.Enemies(me.Owner).Count > game.Allies(me.Owner).Count)
-                return new Bonus { Vulnerability = 1 };
+                return Given.Vulnerability1;
             return null;
         }
 
@@ -460,8 +460,8 @@ namespace KrosPlus.Sim.Cards
             if (other.Owner != me.Owner) return null;
             // +1 range goes to minions that have RANGE: m17 t9 Alibert and m17 t13 Classy Maskemane fight in close
             // combat under her, m17 t5 Evangelyne shoots at 6 cells
-            if (other.Range >= 2) return new Bonus { Attack = 1, Range = 1 };
-            return new Bonus { Attack = 1 };
+            if (other.Range >= 2) return Given.Attack1Range1;
+            return Given.Attack1;
         }
 
         static void BettyDamage(Game game, Minion me, int amount, Source source)
@@ -619,7 +619,7 @@ namespace KrosPlus.Sim.Cards
         {
             // m19 t4 (1 minion against 3): hits for 4 and takes nothing back; m42 t7: 4 on a Dofus; m42 t8, no longer
             // outnumbered once Champion of Blasphemy is in play: 3
-            if (Outnumbered(game, me.Owner)) return new Bonus { Attack = 1, Keywords = new[] { "first_strike" } };
+            if (Outnumbered(game, me.Owner)) return Given.Attack1FirstStrike;
             return null;
         }
 
@@ -750,7 +750,7 @@ namespace KrosPlus.Sim.Cards
             if (other.Owner == me.Owner)
             {
                 // m37 t7, t8: hits go past armor and leave it
-                return new Bonus { Keywords = new[] { "piercing" } };
+                return Given.Piercing;
             }
             return null;
         }
@@ -765,7 +765,7 @@ namespace KrosPlus.Sim.Cards
         static Bonus ToothyAura(Game game, Minion me, Minion other)
         {
             // m44 t6: given to every other minion, both sides
-            return new Bonus { Keywords = new[] { "irremovable" } };
+            return Given.Irremovable;
         }
 
         static void BruteKill(Game game, Minion me, Minion victim)
@@ -936,14 +936,14 @@ namespace KrosPlus.Sim.Cards
 
         static Bonus MaudeSelf(Game game, Minion me)
         {
-            if (InjuredSelf(game, me)) return new Bonus { Attack = 2, Resistance = 1 };
+            if (InjuredSelf(game, me)) return Given.Attack2Resistance1;
             return null;
         }
 
         static Bonus EdassSelf(Game game, Minion me)
         {
             // m100 t5: hit to 2 life, he gets +2 AT and first strike (raw events)
-            if (InjuredSelf(game, me)) return new Bonus { Attack = 2, Keywords = new[] { "first_strike" } };
+            if (InjuredSelf(game, me)) return Given.Attack2FirstStrike;
             return null;
         }
 
@@ -1297,7 +1297,7 @@ namespace KrosPlus.Sim.Cards
                 new CardDef("Dathura#1", 3, 3, 4) { Rarity = "infinite", Tags = { "forgotten" }, OnPlay = DathuraFront },
                 new CardDef("Amalia#3", 5, 5, 5) { Rarity = "infinite", Tags = { "tofu_brotherhood" }, OnPlay = AmaliaRow },
                 new CardDef("Indie#1", 2, 2, 1) { Rarity = "infinite", OnDeath = IndieDeath },
-                new CardDef("Percedal#3", 6, 5, 5) { Rarity = "infinite", Tags = { "tofu_brotherhood" }, OnPlay = Percedal, SelfAura = (g, me) => g.Minions.Any(o => o != me && o.Owner == me.Owner && g.HasTag(o, "tofu_brotherhood")) ? new Bonus { Keywords = new[] { "first_strike" } } : null },
+                new CardDef("Percedal#3", 6, 5, 5) { Rarity = "infinite", Tags = { "tofu_brotherhood" }, OnPlay = Percedal, SelfAura = (g, me) => g.Minions.Any(o => o != me && o.Owner == me.Owner && g.HasTag(o, "tofu_brotherhood")) ? Given.FirstStrike : null },
                 new CardDef("Zorine", 4, 3, 5) { God = "Iop", Tags = { "iop" }, Rarity = "uncommon", SelfAura = ZorineSelf },
                 new CardDef("Zordfish", 5, 5, 5) { Rarity = "uncommon", OnPlay = Zordfish },
                 new CardDef("Royal Gobball", 6, 4, 6, 2) { Rarity = "rare", OnPlay = RoyalGobball },

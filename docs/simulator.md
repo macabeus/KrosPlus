@@ -202,7 +202,14 @@ in the game. The code is in `sim/Review`:
    is clear, and now both sides think about every one of the next three turns; then the network judges. Its chances replace those of the first look.
    Only a difference of more than 2.5 standard errors, and as large as the table says, gets a mark; else it is "too close to call" (`=`).
 
-| Mark | When |
+The mulligan comes first, as turn 0 (`Planner.Mulligan.cs`): all the ways to replace the three cards, up to 8, in the same imagined
+matches. The own deck is known, the opponent's is guessed as above and they replace as the bot does. Both sides are played on by the bots
+of the second look for 4 turns, and for 8 when a difference may deserve a mark; then the network judges. Over 24 recorded mulligans, all choices played
+250 times to the end, what one card is worth correlates 0.86 with the look at 4 turns and 0.97 at 8, sampling noise taken out. Most choices
+differ by a few points only. A mark asks for more than in a turn, 8 points for `?` and 14 for `??`: choices marked at 6 cost 4.6 points to the end where the look
+said 7.5. The luck shown is that of the cards that came, the second player's additional card included.
+
+| Mark | When (in a turn) |
 |---|---|
 | `??` blunder, `?` mistake | 10 points or more, 6 to 10 points below the best idea |
 | `!!` brilliant | 6 points or more above all the bot found |
@@ -214,8 +221,20 @@ anything that luck decided: `Recording.ByLuck` plays the card again with other d
 otherwise, it was luck (Green Larva's row, Nomekop Wodly's cats, but not Celestial Moogrr's Moogrroons, always the same). No list of
 cards is needed for that; `Learned` has one only for the words. Luck is what a draw, a die or a card effect was worth against the average of all that could
 have come, the dice thrown as either turn ends included (Arty Romi, or the Comen Goe that dies in a fight: the same
-end of turn is played with the dice that fell and with others); over 24 matches it averages out near 0, as it should. The chances are those of bot against bot, and
+end of turn is played with the dice that fell and with others). Both sides are played on by the bots for 4 turns, in the same guesses of what is
+hidden; the network alone sees no plan (Psychopath Maskemane against a deck of 3 cards: -1 by the network, +28 played on, and it won). A plan may need
+longer: when a look 8 turns ahead seems to say something else, by 10 points or more, it is asked again in new guesses and counts if it clearly still does.
+It rarely does (1 of 141 draws and plays), so only 6 of the 20 guesses look that far at first. Over 136 recorded
+draws played to the end, a draw's luck is off by 3 to 4 points. The luck is worked out after all the marks. A step before such news is judged with the best plan for the rest of the turn,
+searched like the bot's own lines: a plan that begins with what was played is not a better idea. The chances are those of bot against bot, and
 an idea the bot does not find is not missed by it: a mark is a reason to look, not a proof.
+
+Passed early turns were checked apart (190 in ranked matches, 8 marked): the marks said 8.9 points, 400 matches to the end each 8.7. To skip turns 1 and 2
+is no mistake as such: against Cra it costs about nothing, against other gods about 4 points.
+
+In the game's Mono every new object waits for one lock that all threads share. So the look-aheads use the objects of finished ones again
+(`Game.Borrow`/`Return`, `Minion.Renew`, the constant bonuses in `Given`): nothing of a borrowed board may be kept after `Return`, and a new field
+must be reset in `Game.Forget` or filled in `Lend`; `SimPoolTests` goes over every field. A review takes about 10 to 20 seconds on 4 threads; more threads do not help.
 
 How good are the marks? 200 decisions of ranked matches, most of them near a mark, were also played 96 times to the end by a stronger bot.
 Of the 86 marks among them one was clearly wrong; a `??` cost 13 points on average there, a `?` 7. Two in three of the losses of 8 points or more

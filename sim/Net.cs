@@ -19,6 +19,7 @@ namespace KrosPlus.Sim
         static readonly int GL = NetInput.GLOBAL;
         readonly int nc, r1, r2, g1, g2;
         readonly float[] ec, eh, a, a0, b, b0, c, c0, d, d0, e, e0, s;
+        readonly Func<string, short> card;
         readonly Dictionary<string, short> index = new Dictionary<string, short>();
         [ThreadStatic] static float[] x, row, h1, gl, k1, k2;
         [ThreadStatic] static short[] id;
@@ -35,6 +36,7 @@ namespace KrosPlus.Sim
         public Net(Stream from)
         {
             using var f = new BinaryReader(from);
+            card = Card;
             nc = f.ReadInt32();
             for (int i = 0; i < nc; i++) index[f.ReadString()] = (short)i;     // 0: no card, 1: an unknown one
             int gl = f.ReadInt32();
@@ -67,13 +69,15 @@ namespace KrosPlus.Sim
             int* at = stackalloc int[n]; int k = 0;
             fixed (float* X = x, W = M, Y = y)
             {
-                for (int i = 0; i < n; i++) if (X[i] != 0) at[k++] = i;
+                int i = 0;
+                for (; i + 2 <= n; i += 2) if (*(long*)(X + i) != 0) { if (X[i] != 0) at[k++] = i; if (X[i + 1] != 0) at[k++] = i + 1; }      // most are zero: two at a time
+                if (i < n && X[i] != 0) at[k++] = i;
                 int done = 0;
                 if (Vector.IsHardwareAccelerated) done = Wide(X, at, k, W, Y, m);
                 else if (four) done = Four(X, at, k, W, Y, m);
                 // what does not fill a vector; every step rounded to a float, as in the vectors
                 for (int q = 0; q < k && done < m; q++) { float a = X[at[q]]; float* A = W + at[q] * m; for (int j = done; j < m; j++) Y[j] = (float)(Y[j] + (float)(a * A[j])); }
-                for (int j = 0; j < m; j++) if (Y[j] < 0) Y[j] = 0;
+                int* bits = (int*)Y; for (int j = 0; j < m; j++) bits[j] &= ~(bits[j] >> 31);        // below 0: 0. A branch would be guessed wrong half the time
             }
         }
 
@@ -120,7 +124,7 @@ namespace KrosPlus.Sim
         static unsafe ref Vector<float> V(float* p) => ref *(Vector<float>*)p;
 
         // What the first network said of the last rows it saw: from one position to the next most rows stay as they are.
-        const int KEPT = 64;
+        const int KEPT = 1024;
         sealed class Rows
         {
             public Net Of;
@@ -163,7 +167,7 @@ namespace KrosPlus.Sim
         public double LogOdds(Game g, int p)
         {
             x ??= new float[NetInput.FLOATS]; id ??= new short[NetInput.IDS];
-            NetInput.Read(g, p, Card, x, id);
+            NetInput.Read(g, p, card, x, id);
             return LogOdds(x, id);
         }
 

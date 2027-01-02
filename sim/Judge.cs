@@ -128,7 +128,7 @@ namespace KrosPlus.Sim
             foreach (var c in pl.Hand)
             {
                 if (c.Def.Hint.Junk) continue;
-                if (c.Def.Tags.Contains("curse")) f[rest + 10]++;
+                if (c.Def.IsCurse) f[rest + 10]++;
                 f[rest + 1] += Math.Min(c.Def.Cost, 8);
             }
             f[rest + 2] = Math.Max(0, pl.Hand.Count - 7);

@@ -102,6 +102,7 @@ namespace KrosPlus.Sim
             (values, shared) = from.values == null || from.values.Count == 0 ? (null, false) : (from.values, true);
             if (shared) from.shared = true;
         }
+        internal void Empty() => (values, shared) = (null, false);
         void Own()
         {
             if (values == null) values = new Dictionary<string, object>();
@@ -120,6 +121,7 @@ namespace KrosPlus.Sim
         public bool On(string key) { var v = this[key]; return v is int n ? n != 0 : v is string s && s != ""; }
         public void Add(string key, int n = 1) => this[key] = Int(key) + n;
         public bool Remove(string key) { if (!Has(key)) return false; Own(); return values.Remove(key); }
+        internal bool Any => values != null && values.Count > 0;
         public IEnumerable<string> Keys => values == null ? Enumerable.Empty<string>() : values.Keys;
     }
 
@@ -176,7 +178,7 @@ namespace KrosPlus.Sim
         }
         internal void Clear()
         {
-            if (at != empty) Array.Clear(at, 0, at.Length);
+            if (Count > 0) Array.Clear(at, 0, at.Length);
             if (order != nowhere) order.Clear();
             Count = 0;
         }
@@ -206,6 +208,12 @@ namespace KrosPlus.Sim
         public string Name { get => name; set { name = value; Def = Registry.Get(value); } }
 
         public Card(string name, int uid, int? costSet = null) { Name = name; Uid = uid; CostSet = costSet; }
+        /// <summary>This becomes a new card (SimPoolTests sees to it).</summary>
+        internal Card Renew(string name, int uid, int? costSet)
+        {
+            Name = name; Uid = uid; CostSet = costSet; CostDelta = DearerBy = Held = 0; FreeOn = -1; Shown = false;
+            return this;
+        }
         public Card Clone() => (Card)MemberwiseClone();
         /// <summary>This becomes a copy of `from`: every field (SimPoolTests sees to it).</summary>
         internal Card Fill(Card from)
@@ -241,18 +249,25 @@ namespace KrosPlus.Sim
         public HashSet<string> Joined;       // the families it has instead of its own (Fleeflee); replaced, never changed
         HashSet<string> keywords;            // shared with the card and with copies: replaced, never changed
 
-        public Minion(int uid, string card, int owner, int col, int row, int enteredTurn)
+        public Minion(int uid, string card, int owner, int col, int row, int enteredTurn) { Renew(uid, card, owner, col, row, enteredTurn); }
+
+        /// <summary>This becomes a new minion, whatever it was (SimPoolTests sees to it).</summary>
+        internal Minion Renew(int uid, string card, int owner, int col, int row, int enteredTurn)
         {
+            Armor = KillNo = AskedBy = CostDelta = 0; Silenced = Dead = Replaced = false; OnBoard = true; Asked = null; CostSet = null; Killer = default; Temps = null; Joined = null;
+            Counters.Empty();
             Uid = uid; Card = card; Owner = owner; Col = col; Row = row; EnteredTurn = enteredTurn;
             Def = Registry.Get(card);
             Attack = Def.Attack; Life = MaxLife = Def.Life; Mp = Def.Mp; Range = Def.Range; Resistance = Def.Resistance;
             keywords = Def.Keywords;
+            return this;
         }
 
         public bool Alive => OnBoard && Life > 0;
         public Cell Cell => new Cell(Col, Row);
         public IEnumerable<string> Keywords => keywords;
         /// <summary>Carries the keyword itself; see Game.HasKw for silence and auras.</summary>
+        internal bool IsWall => Def.IsWall || !ReferenceEquals(keywords, Def.Keywords) && keywords.Contains("wall");
         public bool Carries(string kw) => keywords.Count > 0 && keywords.Contains(kw);
         public void AddKeyword(string kw) { if (!keywords.Contains(kw)) keywords = new HashSet<string>(keywords) { kw }; }
         public void DropKeyword(string kw) { if (keywords.Contains(kw)) { keywords = new HashSet<string>(keywords); keywords.Remove(kw); } }
@@ -278,6 +293,17 @@ namespace KrosPlus.Sim
         }
 
         public override string ToString() => $"<P{Owner} {Card} {Attack}/{Life}{(Armor > 0 ? $"+{Armor}AR" : "")} @{Col},{Row}>";
+    }
+
+    /// <summary>The minions in play, in the order they entered, and what any of them may have: most matches have no aura at
+    /// all, and need not ask every minion for one.</summary>
+    public sealed class Crowd : List<Minion>
+    {
+        CardDef.Has any;                                        // of all that were here since it was empty: perhaps more than now, never less
+        public Crowd(int room = 4) : base(room) { }
+        public new void Add(Minion m) { any |= m.Def.Marks; base.Add(m); }
+        public new void Clear() { any = 0; base.Clear(); }
+        internal bool May(CardDef.Has what) => (any & what) != 0;
     }
 
     /// <summary>One Dofus. Attached: the cards that sit on it (Sinistro), with the player each works for.</summary>
@@ -378,6 +404,16 @@ namespace KrosPlus.Sim
             if (cards == null) return c.Clone();
             if (used < cards.Count) return cards[used++].Fill(c);
             c = c.Clone();
+            cards.Add(c);
+            used++;
+            return c;
+        }
+
+        /// <summary>A new card, in a used one of a borrowed copy.</summary>
+        internal Card Fresh(string name, int uid, int? costSet)
+        {
+            if (used < cards.Count) return cards[used++].Renew(name, uid, costSet);
+            var c = new Card(name, uid, costSet);
             cards.Add(c);
             used++;
             return c;

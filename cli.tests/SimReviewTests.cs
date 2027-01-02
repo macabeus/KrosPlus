@@ -9,7 +9,7 @@ using Json = System.Collections.Generic.Dictionary<string, object>;
 public class SimReviewTests
 {
     // A recording without the server: an offline match of the bot against itself, its messages kept as the history keeps them.
-    static (List<(int, int, string, string)> Messages, List<int> Deck, bool? Won, int Plays) Record(ulong seed, int me = 0, int turns = 60)
+    static (List<(int, int, string, string)> Messages, List<int> Deck, bool? Won, int Plays) Record(ulong seed, int me = 0, int turns = 60, int swap = 0)
     {
         var (a, b) = (Deck.Find("ecaflip_hunter"), Deck.Find("iop_forgotten"));
         var ids = a.Cards.Select(Registry.IdOf).ToList();
@@ -25,7 +25,9 @@ public class SimReviewTests
             _ => new Place { Kind = me == 1 ? "SECOND_PLAYER_GOD" : "FIRST_PLAYER_GOD" },
         };
         Save();
-        Send(new ClientCommand { Type = "MulliganChoiceCmd" });
+        var gone = g.Players[me].Hand.Take(swap).Select(c => c.Uid).ToList();
+        saved.Add((saved.Count + 1, 0, "GamesInitPublicProtocol.MulliganChoiceCmd", JsonItem.Write(new Json { ["cardIds"] = gone.Cast<object>().ToList() })));
+        Send(new ClientCommand { Type = "MulliganChoiceCmd", CardIds = gone });
         Send(new ClientCommand { Type = "PlayerReadyCmd" });
         var pilot = new Bot(new Policy { Depth2 = 0 });
         int plays = 0;
@@ -47,6 +49,53 @@ public class SimReviewTests
             else plays++;
         }
         return (saved, ids, g.Winner is int w ? w == me : null, plays);
+    }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 1)]
+    [InlineData(1, 0)]
+    public void The_mulligan_is_the_first_moment(int me, int swap)
+    {
+        var (messages, deck, _, _) = Record(5, me, turns: 2, swap: swap);
+        var r = new Recording(me);
+        r.Follow(messages);
+        var o = r.Start;
+        Assert.Equal((3, swap + me), (o.Hand.Count, o.Drawn.Count));       // the second player gets a card more
+        Assert.Equal(Enumerable.Range(0, swap), o.Swapped);
+        Assert.EndsWith("MulliganChoiceCmd", messages.Single(m => m.Item1 == o.Seq).Item3);
+
+        var review = new Reviewer(messages, me, deck, null);
+        Assert.Equal((0, o.Seq, o.End), review.Plan[0]);
+        review.Start(4);
+        while (review.Result == null && review.Error == null) Thread.Sleep(10);
+        Assert.Null(review.Error);
+        var m = review.Result!.Moments[0];
+        Assert.True(m.Mulligan);
+        Assert.Equal(swap == 0 ? "Keep all" : "Replace " + string.Join(", ", o.Hand.Take(swap).Select(Registry.Plain)), m.YourOption.Text(me));
+        Assert.InRange(m.Options.Count, 4, 8);
+        Assert.Equal(m.Options.Count, m.Options.Select(x => x.Text(me)).Distinct().Count());
+        Assert.Equal(m.Options[0].Win, m.Best);
+        Assert.All(review.Result.Moments.Skip(1), x => Assert.False(x.Mulligan));
+        Assert.Equal(review.Result.ToJson(), MatchReview.FromJson(review.Result.ToJson()).ToJson());
+    }
+
+    [Fact]
+    public void A_dealt_match_has_the_cards_of_the_recording()
+    {
+        var deck = Deck.Find("ecaflip_hunter").Cards.ToList();
+        var kinds = deck.Distinct().ToList();
+        var o = new Recording.Opening { Gods = new[] { "Iop", "Ecaflip" }, Hand = kinds.Take(3).ToList(), Swapped = new() { 0, 2 }, Deck = deck };
+        var dealt = typeof(Planner).GetMethod("Dealt", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var got = new List<string> { kinds[5], kinds[6], kinds[7] };
+        for (ulong seed = 1; seed < 30; seed++)
+        {
+            var g = (Game)dealt.Invoke(new Planner(), new object[] { o, 1, seed, new[] { 0, 2 }, got })!;
+            var p = g.Players[1];
+            Assert.Equal(new[] { kinds[1], kinds[5], kinds[6], kinds[7] }, p.Hand.Select(c => c.Name));
+            Assert.Equal(deck.OrderBy(x => x), p.Hand.Concat(p.Deck).Select(c => c.Name).OrderBy(x => x));
+            Assert.Equal((0, "play"), (g.Active, g.Phase));
+        }
     }
 
     [Fact]
@@ -317,6 +366,25 @@ public class SimReviewTests
     }
 
     [Fact]
+    public void A_plan_that_begins_with_what_was_done_is_no_better_idea()
+    {
+        // Green Larva first, its luck, then the rest of the turn: the bot's own plans also begin with it.
+        var g = Board((0, "Will Skass", 2, 3), (1, "Tormented Lily", 5, 1));
+        g.Players[0].Ap = 8;
+        g.Players[0].Hand.Clear();
+        int uid = 5;
+        foreach (var n in new[] { "Green Larva", "Will Skass", "Bow Meow Post", "Black Bow Meow" }) g.Players[0].Hand.Add(new Card(n, uid++));
+        var larva = g.LegalActions().First(a => a.Kind == ActionKind.Play && a.Hand == 0);
+        var told = (ToldPlay)typeof(ToldPlay).GetMethod("Of", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, new object[] { g, 0, larva, false })!;
+        static string Key(ToldPlay m) => $"{m.Card} {m.X} {m.Y} {m.AtX} {m.AtY}";
+        var did = new List<Planner.Did> { new() { Uid = 5, Action = larva, Told = told } };
+        var v = new Planner(Planner.Strong(new Policy())).Review(g, 0, did, last: false);
+        Assert.Equal(Key(told), Key(Assert.Single(v.Yours.Plays)));
+        Assert.DoesNotContain(v.Options, o => !o.Yours && o.Plays.Count > 0 && Key(o.Plays[0]) == Key(told));
+        Assert.InRange(v.Yours.Win, 0, 1);
+    }
+
+    [Fact]
     public void What_the_player_could_not_know_does_not_change_the_verdict()
     {
         var (messages, deck, _, _) = Record(23, turns: 7);
@@ -365,6 +433,23 @@ public class SimReviewTests
         var g = new Game(Enumerable.Repeat("Comen Goe", 45).ToList(), Deck.Find("iop_forgotten").Cards, 5);
         g.Mulligan(0, new List<int>()); g.Mulligan(1, new List<int>()); g.Start();
         Assert.Equal(0, new Planner(new Policy()).DrawLuck(g, 0, g.Players[0].Hand[^1].Uid), 9);
+    }
+
+    [Fact]
+    public void Drawing_the_card_that_empties_the_enemy_deck_is_luck()
+    {
+        // The enemy is about to win, but has no deck left: five cards to draw kill them at once. The network alone does not see that.
+        var g = Board((1, "Goultard the Barbarian", 1, 1), (1, "Goultard the Barbarian", 1, 2), (1, "Goultard the Barbarian", 1, 3));
+        g.Players[1].Deck.Clear();
+        foreach (var d in g.Dofus[0]) d.Life = 1;
+        foreach (var d in g.Dofus[1]) d.Life = 4;
+        g.Players[0].Ap = 6;
+        var hand = g.Players[0].Hand;
+        hand.Clear();
+        hand.Add(new Card("Psychopath Maskemane", 5));
+        foreach (var c in g.Players[0].Deck) c.Name = "Comen Goe";
+        double luck = new Planner(new Policy()).DrawLuck(g, 0, 5);
+        Assert.True(luck > 0.3, $"{luck}");
     }
 
     // Player 0 is about to end a turn with these minions on the board.

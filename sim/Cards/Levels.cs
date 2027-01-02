@@ -113,7 +113,7 @@ White Gobbly|376 628|232
             Like("Poo#3", "Poo#1", d =>
             {
                 var two = d.SelfAura;
-                d.SelfAura = (g, me) => two(g, me) == null ? null : new Bonus { Resistance = 1 };
+                d.SelfAura = (g, me) => two(g, me) == null ? null : Given.Resistance1;
             });
             Like("Bump#3", "Bump#1", d => d.OnPlay = Rally((g, c, m) => m.Row == c.Minion.Row));
             Like("Bump#3", "Bump#2", d => d.OnPlay = Rally((g, c, m) => g.HalfCols(c.Player).Contains(m.Col)));
@@ -137,7 +137,7 @@ White Gobbly|376 628|232
             Like("Evangelyne#3", "Evangelyne#2", d =>
             {
                 var far = d.SelfAura;
-                d.SelfAura = (g, me) => far(g, me) == null ? null : new Bonus { Attack = 2 };
+                d.SelfAura = (g, me) => far(g, me) == null ? null : Given.Attack2;
             });
             Like("Indie#1", "Indie#2", d => d.OnDeath = (g, me, s) =>
             {

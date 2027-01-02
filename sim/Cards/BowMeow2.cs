@@ -106,7 +106,7 @@ namespace KrosPlus.Sim.Cards
         {
             foreach (var o in game.Minions)
             {
-                if (o.Owner == me.Owner && o.Card == "Glai") return new Bonus { Mp = 1 };
+                if (o.Owner == me.Owner && o.Card == "Glai") return Given.Mp1;
             }
             return null;
         }
@@ -134,7 +134,7 @@ namespace KrosPlus.Sim.Cards
             if (ctx.Target != null) game.Transform(ctx.Target, Black, owner: ctx.Player, source: "Bow Meow");
         }
 
-        static readonly Bonus goultard = new Bonus { Attack = 2, Mp = 1 };
+        static readonly Bonus goultard = Given.Attack2Mp1;
         static Bonus GoultardAura(Game game, Minion me, Minion other)
         {
             if (other.Owner != me.Owner) return null;

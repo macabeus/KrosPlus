@@ -16,6 +16,7 @@ using System.Reflection;
 using Ankama.OMG.Games.Common;
 using Ankama.OMG.Games.Data.Events;
 using Ankama.OMG.Games.Events;
+using Ankama.OMG.Games.GamesInitPublicProtocol;
 using Ankama.OMG.Games.GamesPlayingPublicProtocol;
 using Assets.Code.Core;
 using Assets.Code.Game.Events;
@@ -39,10 +40,12 @@ namespace KrosPlus
         static int againAt;
         static float againSince;
         static int oldVSync, oldFrameRate, firstFrame;
+        static float oldLongest;
         static float loadedIn;           // how long the match took to start again
 
         const float Settle = 0.2f;       // cards and lights on their way get this long before time stops
         const int StepsPerPicture = 10;  // the game takes its steps between pictures, and drawing one takes longer than a step
+        const float LongestStep = 4f;    // seconds of the game's time that one frame may take
         const float Stuck = 25f;         // no message in this long: something went wrong
 
         /// On its way to a moment of the match.
@@ -58,13 +61,16 @@ namespace KrosPlus
         // ---- the turns -----------------------------------------------------------------------
 
         // Where each player's turn starts: the first message after the one that starts it, so its card is drawn. Both
-        // players' turns have the same number.
+        // players' turns have the same number. Turn 0 is the mulligan: the message with the choice, else the one with its result.
         static readonly List<(int Turn, int Seq, int Fighter)> turns = new List<(int, int, int)>();
         static readonly List<(int Seq, long T, float Seconds)> clocks = new List<(int, long, float)>();
 
         static void FindTurns(List<SavedMessage> messages)
         {
             turns.Clear(); clocks.Clear();
+            int dealt = messages.FindIndex(m => m.Message is MulliganStartEvent), choice = messages.FindIndex(m => m.Message is MulliganChoiceCmd);
+            if (choice < 0) choice = messages.FindIndex(m => m.Message is MulliganDoneEvent);
+            if (dealt >= 0 && choice > dealt) turns.Add((0, messages[choice].Seq, -1));
             for (int i = 0; i + 1 < messages.Count; i++)
             {
                 var start = (messages[i].Message as GameEventsEvent)?.Events.FirstOrDefault(e => e.EventType == GameEventData.Types.EventType.TurnStarted);
@@ -97,6 +103,7 @@ namespace KrosPlus
             {
                 (oldVSync, oldFrameRate) = (QualitySettings.vSyncCount, Application.targetFrameRate);
                 (QualitySettings.vSyncCount, Application.targetFrameRate) = (0, -1);
+                oldLongest = Time.maximumDeltaTime;
                 MemoryManager.Pause();   // it cleans up after every turn otherwise, and loads the same pictures again
             }
             (jumpSince, jumpFrom, movedAt, movedSince, arrived) = (Time.unscaledTime, conn.Seq, -1, Time.unscaledTime, -1f);
@@ -159,7 +166,9 @@ namespace KrosPlus
             float now = Time.unscaledTime;
             if (loadedIn < 0f && FightRuns) loadedIn = now - jumpSince;
             if (conn.Seq != movedAt) (movedAt, movedSince) = (conn.Seq, now);
-            // The game gives an effect 8 seconds of its fast time. Loading a picture for it takes real time.
+            // The game gives an effect 8 seconds of its fast time. Loading a picture for it takes real time. One slow frame
+            // must not use them up either: at 100 times the speed a tenth of a second would, and the minion stay away.
+            Time.maximumDeltaTime = LongestStep / JumpSpeed();
             if (now - movedSince < 10f) GameEventLogicExecutor.Current?.ResetExecutionTimeout();
             if (now - movedSince < Stuck) return;
             Debug.LogWarning("[KrosPlus] replay: stuck after message " + conn.Seq + " on the way to " + stopAt + (byHand ? "" : ", trying with all animations"));
@@ -171,7 +180,7 @@ namespace KrosPlus
 
         static void EndJump()
         {
-            if (fast) (QualitySettings.vSyncCount, Application.targetFrameRate) = (oldVSync, oldFrameRate);
+            if (fast) (QualitySettings.vSyncCount, Application.targetFrameRate, Time.maximumDeltaTime) = (oldVSync, oldFrameRate, oldLongest);
             if (fast) { OnDemandRendering.renderFrameInterval = 1; MemoryManager.Resume(); ReplayRestart.End(); }
             (stopAt, fast, arrived) = (0, false, -1f);
             ScriptManager.Reconnection = false;
@@ -187,12 +196,15 @@ namespace KrosPlus
         internal static bool StopHere(int seq)
         {
             if (stopAt == 0 || seq < stopAt) return false;
+            // At the mulligan: once all cards lie there. The hands are empty then, and the board too.
+            bool mulligan = conn.Turn == 0;
+            if (mulligan && seq == turns.FirstOrDefault().Seq && ReplayConnection.MulliganCards().Count == 0) return true;
             if (fast)
             {
                 if (arrived < 0f) { arrived = Time.unscaledTime; OnDemandRendering.renderFrameInterval = 1; }
                 if (Time.unscaledTime - arrived < Settle) return true;
                 List<string> wrong;
-                try { wrong = Check(); }
+                try { wrong = Check(mulligan); }
                 catch (Exception e) { Debug.LogWarning("[KrosPlus] replay: board check: " + e); wrong = new List<string>(); }
                 if (wrong.Count > 0 && !byHand)
                 {
@@ -254,11 +266,38 @@ namespace KrosPlus
         static readonly BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
         static readonly FieldInfo bookObjects = typeof(BoardSynchronizedState).GetField("m_fightObjects", Hidden), boardObjects = typeof(Board).GetField("m_fightObjects", Hidden);
 
+        // The game makes a piece loose in the scene and puts it on the board once its picture is loaded. If its script was
+        // stopped before that, it stays when the board goes: numbers without a body. Not while the game still acts.
+        internal static void DropLoose()
+        {
+            foreach (var o in UnityEngine.Object.FindObjectsOfType<BoardObject>())
+            {
+                if (o.Parent != null) continue;
+                Debug.Log("[KrosPlus] replay: piece " + o.Id + " was never put on the board, removed");
+                UnityEngine.Object.Destroy(o.gameObject);
+            }
+        }
+
+        static readonly FieldInfo bodyAlpha = typeof(SummonController).GetField("m_movieClipAlpha", Hidden);
+        static readonly MethodInfo setBodyAlpha = typeof(SummonController).GetMethod("OnFadeInUpdate", Hidden);
+
+        // A body is invisible until the end of the script that brings the minion.
+        static void ShowBody(SummonController s)
+        {
+            if (!s.IsInitialized || (float)bodyAlpha.GetValue(s) >= 1f) return;
+            Debug.Log("[KrosPlus] replay: the body of minion " + s.Id + " was not shown yet");
+            setBodyAlpha.Invoke(s, new object[] { 1f });
+            s.StartIdle();
+        }
+
         // What the screen shows against the game's books. What can be put right is; the rest is told.
-        static List<string> Check()
+        static List<string> Check(bool mulligan)
         {
             var wrong = new List<string>();
             var board = OmgMain.Playground != null ? OmgMain.Playground.Board : null;
+            int below = board == null ? 0 : ReplayTiles.Below(board);
+            if (below > 0) wrong.Add(below + " tiles are below the board");
+            if (mulligan) return wrong;
             var fight = OmgMain.FightInfo;
             if (board == null || fight == null || OmgMain.FrontGameUI == null || OmgMain.BoardSynchronizedState == null) return wrong;
             var books = (Dictionary<int, FightObjectSynchronizedState>)bookObjects.GetValue(OmgMain.BoardSynchronizedState);
@@ -278,8 +317,8 @@ namespace KrosPlus
                 Debug.LogWarning("[KrosPlus] replay: minion " + s.Id + " was still drawn");
                 UnityEngine.Object.Destroy(s.gameObject);
             }
-            int below = ReplayTiles.Below(board);
-            if (below > 0) wrong.Add(below + " tiles are below the board");
+            DropLoose();
+            foreach (var s in shown.Values.OfType<SummonController>()) ShowBody(s);
             foreach (var side in new[] { FightSide.Allied, FightSide.Opponent })
             {
                 var hand = OmgMain.GetHandView(side);

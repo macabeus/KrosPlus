@@ -43,7 +43,7 @@ namespace KrosPlus.Sim
         public ulong Seed;
         public Rng Rng;
         public PlayerState[] Players;
-        public List<Minion> Minions;                       // in the order they entered
+        public Crowd Minions;                       // in the order they entered
         public CellMap<Minion> Grid;
         public CellMap<GroundObject> Objects;
         public Dofus[][] Dofus;
@@ -95,7 +95,7 @@ namespace KrosPlus.Sim
             Seed = seed;
             Rng = new Rng(seed);
             Players = new[] { new PlayerState(), new PlayerState() };
-            Minions = new List<Minion>();
+            Minions = new Crowd();
             Grid = new CellMap<Minion>(ordered: false);
             Choosers = new Func<Game, int, IReadOnlyList<string>, string, int?>[2];
             Objects = new CellMap<GroundObject>();
@@ -137,7 +137,7 @@ namespace KrosPlus.Sim
             g.Gods = Gods;
             g.Rng = seed == null ? Rng.Split() : Rng.Light(seed.Value);
             g.Players = new[] { Players[0].Clone(g.Rng.Split()), Players[1].Clone(g.Rng.Split()) };
-            g.Minions = new List<Minion>(Minions.Count + 4);
+            g.Minions = new Crowd(Minions.Count + 4);
             g.Grid = new CellMap<Minion>(ordered: false);
             foreach (var m in Minions) { var c = m.Clone(); g.Minions.Add(c); g.Grid.Put(c.Cell, c); }
             g.Objects = Objects.Clone();
@@ -162,7 +162,9 @@ namespace KrosPlus.Sim
         }
 
         [ThreadStatic] static Stack<Game> returned;
-        List<Minion> copies;                               // of a borrowed copy: its minions, for the next one
+        List<Minion> copies;                               // of a borrowed copy: its minions, for the next one; or else null
+        int usedCopies;
+        bool lent;
         /// <summary>A Clone for a moment: Return it when done, and nothing of it may be kept. A look-ahead makes thousands, and in the
         /// game's Mono every new object waits for one lock that all threads share, so what the last one left is filled again.</summary>
         internal Game Borrow(ulong seed) => Lend(seed, false);
@@ -172,7 +174,9 @@ namespace KrosPlus.Sim
         Game Lend(ulong seed, bool twin)
         {
             var old = returned?.Count > 0 ? returned.Pop() : null;
-            var g = new Game();                             // new: so nothing that was under way in the old one can stay
+            var g = old ?? new Game();
+            if (old != null) g.Forget();
+            g.lent = true;
             g.Seed = Seed; g.Gods = Gods;
             g.Rng = twin ? Rng.Twin(old?.Rng) : Rng.Light(seed, old?.Rng);
             g.pendingHits = old?.pendingHits ?? g.pendingHits;
@@ -186,7 +190,7 @@ namespace KrosPlus.Sim
             g.Objects = old?.Objects ?? new CellMap<GroundObject>();
             g.Objects.Fill(Objects);
             g.Grid.Clear();
-            g.Minions = old?.Minions ?? new List<Minion>(Minions.Count + 4);
+            g.Minions = old?.Minions ?? new Crowd(Minions.Count + 4);
             g.Minions.Clear();
             g.copies = old?.copies ?? new List<Minion>();
             for (int i = 0; i < Minions.Count; i++)
@@ -196,6 +200,7 @@ namespace KrosPlus.Sim
                 g.Minions.Add(m);
                 g.Grid.Put(m.Cell, m);
             }
+            g.usedCopies = Minions.Count;
             if (old == null) g.Dofus = new[] { Copy(Dofus[0]), Copy(Dofus[1]) };
             else
             {
@@ -220,7 +225,18 @@ namespace KrosPlus.Sim
         internal void Known() => known = true;
         bool known;
 
-        internal void Return() { if (copies != null) (returned ??= new Stack<Game>()).Push(this); }
+        internal void Return() { if (lent) (returned ??= new Stack<Game>()).Push(this); lent = false; }
+
+        /// <summary>Nothing that was under way in a returned copy stays: every field that Lend does not fill (SimPoolTests sees to it).</summary>
+        void Forget()
+        {
+            Choosers = null; Check = false; LoadedDice = null; LoadedCells = null; LoadedChoices = null; Pointed = default; choiceQueue = null; lostPending = null;
+            batch = together = 0;
+            settling = endRequested = walking = inAuraKw = known = charging = Fighting = joining = dropping = false;
+            walker = charged = null; after = null; resolving = null; leaving = null; waiting = default; lifted = default; manner = null; bequest = null; merged = null;
+            counted?.Clear();
+            fallen = none;
+        }
 
         static Dofus[] Copy(Dofus[] side)
         {
@@ -246,7 +262,7 @@ namespace KrosPlus.Sim
         /// <summary>A line for one player; the other reads `alt`, or nothing.</summary>
         public void EvTo(int player, string text, string alt = null) => Log?.Add(new LogLine { Text = text, PrivateTo = player, Alt = alt });
 
-        protected internal virtual Card NewCard(string name, int? costSet = null) => new Card(name, ++uid, costSet);
+        protected internal virtual Card NewCard(string name, int? costSet = null) => copies == null ? new Card(name, ++uid, costSet) : Players[0].Fresh(name, ++uid, costSet);
 
         public CardDef Def(string name) => Registry.Get(name);
 
@@ -283,6 +299,7 @@ namespace KrosPlus.Sim
 
         bool AuraKw(Minion m, string kw)
         {
+            if (!Minions.May(CardDef.Has.Aura) && m.Def.SelfAura == null) return false;
             if (inAuraKw) return false;          // an aura that reads keywords does not see aura keywords
             inAuraKw = true;
             try
@@ -303,13 +320,13 @@ namespace KrosPlus.Sim
         /// <summary>Some minion in play, of either side or of `owner`, carries this keyword: for what one minion changes for everybody.</summary>
         public bool InPlay(string kw, int? owner = null)
         {
-            foreach (var m in Minions) if (m.Carries(kw) && !m.Silenced && m.Alive && (owner == null || m.Owner == owner)) return true;
+            for (int i = 0; i < Minions.Count; i++) if (Minions[i] is var m && m.Carries(kw) && !m.Silenced && m.Alive && (owner == null || m.Owner == owner)) return true;
             return false;
         }
 
         public Minion MinionByUid(int id)
         {
-            foreach (var m in Minions) if (m.Uid == id) return m;
+            for (int i = 0; i < Minions.Count; i++) if (Minions[i].Uid == id) return Minions[i];
             return null;
         }
 
@@ -345,7 +362,7 @@ namespace KrosPlus.Sim
             public Snapshot GetEnumerator() => this;
             public Minion Current => all[at];
             public bool MoveNext() => ++at < count;
-            public void Dispose() { Array.Clear(all, 0, count); spare.Push(all); }
+            public void Dispose() { for (int i = 0; i < count; i++) all[i] = null; spare.Push(all); }
         }
 
         /// <summary>The order in which an effect reaches several minions, of either side: from the far column of the
@@ -411,8 +428,8 @@ namespace KrosPlus.Sim
         /// <summary>Free cells where player p may put a minion (walls: the whole own half).</summary>
         public List<Cell> SummonCells(int p, bool wall = false)
         {
-            var cells = new List<Cell>();
-            foreach (int c in wall ? HalfCols(p) : ZoneCols(p))
+            var cells = new List<Cell>(ROWS * 4);
+            foreach (int c in (wall ? halves : zones)[p][Math.Min(ZoneWidth(p), 8)])
                 for (int r = 0; r < ROWS; r++) if (!Grid.Has(c, r)) cells.Add(new Cell(c, r));
             if (Objects.Count > 0)
                 foreach (var (c, o) in Objects.Items())
@@ -459,7 +476,7 @@ namespace KrosPlus.Sim
         protected int AuraSum(Minion m, Stat key, bool temporary = true)
         {
             int total = 0;
-            foreach (var s in Minions)
+            if (Minions.May(CardDef.Has.Aura)) foreach (var s in Minions)
                 if (s.Def.Aura != null && s != m && !s.Silenced && s.Def.Aura(this, s, m) is Bonus b) total += b.Get(key);
             if (m.Def.SelfAura != null && !m.Silenced && m.Def.SelfAura(this, m) is Bonus own) total += own.Get(key);
             if (temporary && m.Temps != null) foreach (var t in m.Temps) if (t.Stat == key) total += t.Delta;
@@ -503,7 +520,7 @@ namespace KrosPlus.Sim
             || Dofus[p][row].Counters.On("guard") && MinionByUid(Dofus[p][row].Counters.Int("guard")) is Minion guard && !guard.Silenced);
         public int RangeOf(Minion m) => Math.Max(1, m.Range + AuraSum(m, Stat.Range));
         public int ResistanceOf(Minion m) => m.Resistance + AuraSum(m, Stat.Resistance, false);
-        public bool IsWall(Minion m) => m.Carries("wall") || m.Def.Keywords.Contains("wall");
+        public bool IsWall(Minion m) => m.IsWall;
         /// <summary>Life plus armor: what a non-piercing hit must do to kill m.</summary>
         public int Toughness(Minion m) => m.Life + m.Armor;
 
@@ -515,7 +532,7 @@ namespace KrosPlus.Sim
             int cost = (card.CostSet ?? d.Cost) + card.CostDelta;
             if (d.God == "Feca") cost -= Players[p].Counters.Int("new_wave");
             if (d.DynamicCost != null) cost = d.DynamicCost(this, p, cost);
-            foreach (var s in Minions) if (s.Def.CostAura != null && !s.Silenced) cost = s.Def.CostAura(this, s, p, d, cost);
+            if (Minions.May(CardDef.Has.CostAura)) foreach (var s in Minions) if (s.Def.CostAura != null && !s.Silenced) cost = s.Def.CostAura(this, s, p, d, cost);
             return Math.Max(0, cost - Players[p].NextCheaper);
         }
 
@@ -587,7 +604,7 @@ namespace KrosPlus.Sim
             Ev("");
             if (Logging) Ev($"=== TURN {Round} <{p}> === AP {pl.Ap}");
             if (Array.IndexOf(Prisms[0], true) < 0 && Array.IndexOf(Prisms[1], true) < 0 && !Objects.Items().Any(o => o.Value.Name.EndsWith(" Prism"))) RespawnPrisms();
-            foreach (var m in Each())
+            if (Minions.May(CardDef.Has.StartOfTurn)) foreach (var m in Each())
                 if (m.Owner == p && m.Alive && Of(m, m.Def.OnStartOfTurn) is Action<Game, Minion> h)
                 {
                     using (Acting(m)) h(this, m);
@@ -637,7 +654,7 @@ namespace KrosPlus.Sim
                 }
             foreach (var c in Players[p].Hand)
                 if (c.DearerBy != 0) { c.CostDelta -= c.DearerBy; c.DearerBy = 0; }
-            foreach (var m in Each())
+            if (Minions.May(CardDef.Has.EndOfTurn)) foreach (var m in Each())
                 if (m.Owner == p && m.Alive && Winner == null && Of(m, m.Def.OnEndOfTurn) is Action<Game, Minion> h)
                 {
                     using (Acting(m)) h(this, m);
@@ -666,20 +683,22 @@ namespace KrosPlus.Sim
                 walking = true;
                 try { Walk(p); } finally { walking = false; }
             }
-            foreach (var m in Each())
+            if (Minions.May(CardDef.Has.AfterWalk)) foreach (var m in Each())
                 if (m.Owner == p && m.Alive && Winner == null && Of(m, m.Def.OnAfterWalk) is Action<Game, Minion> h)
                 {
                     using (Acting(m)) h(this, m);
                     Settle();
                 }
-            foreach (var m in Each())
+            bool marked = false;                         // with a counter of some sort: few are
+            for (int i = 0; i < Minions.Count; i++) marked |= Minions[i].Counters.Any;
+            if (marked) foreach (var m in Each())
                 if (m.Owner == p && m.OnBoard && m.Counters.On("doomed") && Winner == null) Destroy(m, m.Counters.Str("doomed"));
             WalkOver();
-            foreach (var m in Each())
+            if (marked) foreach (var m in Each())
                 if (m.OnBoard && m.Counters.On("attached") && Winner == null)
                     foreach (var name in m.Counters.Str("attached").Split(','))
                         if (name != "") Def(name).OnCarrierTurnEnd?.Invoke(this, m);
-            foreach (var m in Minions) m.Temps?.RemoveAll(t => t.Until <= TurnId);
+            for (int i = 0; i < Minions.Count; i++) if (Minions[i].Temps is List<Minion.Temp> temps) temps.RemoveAll(t => t.Until <= TurnId);
         }
 
         static readonly List<Card> noCards = new List<Card>();
@@ -706,7 +725,8 @@ namespace KrosPlus.Sim
         {
             // p is the active player: the front ones come first. Recorded: looked at anew after each, so one that
             // charged meanwhile may come earlier.
-            var walked = new List<Minion>();
+            var walked = spareWalked ?? new List<Minion>();
+            spareWalked = null;
             int d = Direction(Active);
             while (Winner == null)
             {
@@ -730,11 +750,15 @@ namespace KrosPlus.Sim
                 if (walker != null && walker != m) walked.Add(walker);
                 walker = null;
             }
+            walked.Clear();
+            spareWalked = walked;
         }
 
         /// <summary>The next Advance is a charge: the minion runs, and fights only what is right before it, whatever its range
         /// (recorded: Kokoko and Remington Smisse with All or Nothing).</summary>
         bool charging;
+
+        List<Minion> spareWalked;            // for the next walk, of a copy of this too
 
         /// <summary>The minion that walks now. What it turns into has walked too (recorded: Alpha Boowolf).</summary>
         Minion walker;
@@ -865,8 +889,9 @@ namespace KrosPlus.Sim
         /// APPEARANCE has none available.</summary>
         public List<Target> TargetsFor(int p, CardDef d)
         {
-            var all = new List<Target>();
             string spec = d.Target;
+            if (spec == null && d.TargetsFrom == null && !Joins(d)) return nothing;
+            var all = new List<Target>();
             if (Joins(d))
             {
                 foreach (var m in Minions) if (Aimed(p, d, d.Aim, m)) all.Add(m);
@@ -874,7 +899,6 @@ namespace KrosPlus.Sim
                 return all;
             }
             if (d.TargetsFrom != null) all.AddRange(d.TargetsFrom(this, p));
-            else if (spec == null) { all.Add(Target.None); return all; }
             else
             {
                 if (spec == "minion" || spec == "ally" || spec == "enemy" || spec == "any")
@@ -892,13 +916,15 @@ namespace KrosPlus.Sim
                 if (spec == "row") for (int r = 0; r < ROWS; r++) all.Add(Target.Row(r));
                 if (spec == "cell") all.AddRange(FreeCells().Select(Target.At));
             }
-            if (d.Aim > 1) all.RemoveAll(t => t.Kind != 'r' && !t.IsNone && Aimed(p, d, d.Aim, t) == false);
+            if (d.Aim > 1) for (int i = all.Count - 1; i >= 0; i--) if (all[i].Kind != 'r' && !all[i].IsNone && !Aimed(p, d, d.Aim, all[i])) all.RemoveAt(i);
             if (all.Count == 0 && !d.TargetRequired || TargetOptional && !all.Contains(Target.None)) all.Add(Target.None);
             return all;
         }
 
+        static readonly List<Target> nothing = new List<Target> { Target.None };      // to read only
+
         public List<Cell> CellsFor(int p, CardDef d) =>
-            d.Cells != null ? d.Cells(this, p).Where(c => !Grid.Has(c)).ToList() : SummonCells(p, d.Keywords.Contains("wall"));
+            d.Cells != null ? d.Cells(this, p).Where(c => !Grid.Has(c)).ToList() : SummonCells(p, d.IsWall);
 
         /// <summary>Can player p play this card of their hand now: enough AP, a cell, a target?</summary>
         public bool Playable(int p, Card card, int extraAp = 0)
@@ -918,9 +944,11 @@ namespace KrosPlus.Sim
 
         /// <summary>Every action the active player may take. Copies of a card in hand are listed once.
         /// withReserve also lists the plays that need the reserve (send GameAction.Reserve first).</summary>
-        public List<GameAction> LegalActions(bool withReserve = false)
+        public List<GameAction> LegalActions(bool withReserve = false) => LegalActions(withReserve, new List<GameAction>());
+
+        internal List<GameAction> LegalActions(bool withReserve, List<GameAction> acts)
         {
-            var acts = new List<GameAction>();
+            List<Cell> zone = null, half = null;             // the same for most cards
             if (Phase != "play") return acts;
             int p = Active;
             var pl = Players[p];
@@ -931,7 +959,7 @@ namespace KrosPlus.Sim
                 bool again = false;
                 for (int k = 0; k < i && !again; k++) { var o = pl.Hand[k]; again = o.Name == card.Name && o.CostSet == card.CostSet && o.CostDelta == card.CostDelta && o.FreeOn == card.FreeOn; }
                 if (again || !Affordable(p, card, withReserve ? pl.Reserve : 0)) continue;
-                var cells = d.IsMinion ? CellsFor(p, d) : null;
+                var cells = !d.IsMinion ? null : d.Cells != null ? CellsFor(p, d) : d.IsWall ? half ??= SummonCells(p, true) : zone ??= SummonCells(p);
                 if (cells != null && cells.Count == 0) continue;
                 var targets = TargetsFor(p, d);
                 if (cells != null)
@@ -1039,7 +1067,7 @@ namespace KrosPlus.Sim
             var card = CardOf(p, action);
             var d = card.Def;
             int cost = CostOf(p, card);
-            foreach (var m in Each()) if (m.Alive && Of(m, m.Def.OnCardAnnounced) is Action<Game, Minion, int, CardDef> h) using (Acting(m)) h(this, m, p, d);
+            if (Minions.May(CardDef.Has.Announced)) foreach (var m in Each()) if (m.Alive && Of(m, m.Def.OnCardAnnounced) is Action<Game, Minion, int, CardDef> h) using (Acting(m)) h(this, m, p, d);
             if (PaysWithPile(p)) Banish(p, cost); else pl.Ap -= cost;
             pl.NextCheaper = 0;
             if (action.IsSeed) pl.Seeds--;
@@ -1093,7 +1121,7 @@ namespace KrosPlus.Sim
             }
             Resolved();
             Settle();
-            foreach (var m in Each())
+            if (Minions.May(CardDef.Has.Played)) foreach (var m in Each())
                 if (m.Alive && Winner == null && Of(m, m.Def.OnCardPlayed) is Action<Game, Minion, PlayCtx> h)
                     using (Acting(m)) h(this, m, ctx);
             Settle();

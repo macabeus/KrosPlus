@@ -100,10 +100,15 @@ namespace KrosPlus.Sim.Cards
             return found;
         }
 
-        static HashSet<int> GlyphRows(Game game, int p)
+        // The rows with a Glyph of player p, a bit for each: look-aheads ask this all the time, so no objects.
+        static int GlyphRows(Game game, int p)
         {
-            return (from it in game.Objects.Items() where it.Value.Name == "Glyph" && it.Value.Owner == p select it.Cell.Row).ToHashSet();
+            int rows = 0;
+            var cells = game.Objects.Cells;
+            for (int i = 0; i < cells.Count; i++) if (game.Objects[cells[i]] is GroundObject o && o.Owner == p && o.Name == "Glyph") rows |= 1 << cells[i].Row;
+            return rows;
         }
+        static bool HasRow(int rows, int row) => (rows >> row & 1) != 0;
 
         static bool IsFeca(Game game, Minion m) => game.HasTag(m, "feca") || game.HasTag(m, "glyph_armor");
 
@@ -126,7 +131,8 @@ namespace KrosPlus.Sim.Cards
             }
             if (IsFeca(game, m))
             {
-                var n = GlyphRows(game, obj.Owner).Count;
+                int n = 0;
+                for (int rows = GlyphRows(game, obj.Owner); rows != 0; rows &= rows - 1) n++;
                 if (game.Logging) game.Ev($"    <{m.Owner}> {m.Card} takes the Glyph (row {m.Row}): +{n} AR");
                 game.AddArmor(m, n);
             }
@@ -285,7 +291,7 @@ namespace KrosPlus.Sim.Cards
         static List<Target> MelitaCells(Game game, int player)
         {
             var rows = GlyphRows(game, player);
-            var cells = OwnHalfFree(game, player).OrderBy(c => rows.Contains(c.Row)).ToList();
+            var cells = OwnHalfFree(game, player).OrderBy(c => HasRow(rows, c.Row)).ToList();
             return (from it in cells select Target.At(it.Col, it.Row)).ToList();
         }
 
@@ -307,14 +313,14 @@ namespace KrosPlus.Sim.Cards
         {
             if (!!t.IsNone || t.Target.Kind != 'c') return 0.0;
             // a new row: more AR per Glyph
-            return !GlyphRows(game, p).Contains(t.Target.B) ? 0.3 : 0.0;
+            return !HasRow(GlyphRows(game, p), t.Target.B) ? 0.3 : 0.0;
         }
 
         static void Lynn(Game game, PlayCtx ctx) => game.TakeFromDeck(ctx.Player, d => d.Tags.Contains("glyph"));
 
         static void JadeEot(Game game, Minion me)
         {
-            if (GlyphRows(game, me.Owner).Count > 0) game.Buff(me, attack: 1);
+            if (GlyphRows(game, me.Owner) != 0) game.Buff(me, attack: 1);
         }
 
         static void Jeanne(Game game, PlayCtx ctx)
@@ -1085,7 +1091,7 @@ namespace KrosPlus.Sim.Cards
             foreach (var m in game.Enemies(ctx.Player)) game.Buff(m, attack: -2, temporary: true, turns: 2);
         }
 
-        static Bonus CanneAura(Game game, Minion me) => game.FirstEnemyAhead(me, 8).Minion != null ? new Bonus { Mp = 1 } : null;
+        static Bonus CanneAura(Game game, Minion me) => game.FirstEnemyAhead(me, 8).Minion != null ? Given.Mp1 : null;
 
 
         static void ChestDeath(Game game, Minion me, Source killer)
@@ -1276,7 +1282,7 @@ namespace KrosPlus.Sim.Cards
             }
         }
 
-        static Bonus SkidmonkAura(Game game, Minion me, Minion other) => other.Owner == me.Owner ? new Bonus { Attack = 1 } : null;
+        static Bonus SkidmonkAura(Game game, Minion me, Minion other) => other.Owner == me.Owner ? Given.Attack1 : null;
 
         static void Maskemane(Game game, PlayCtx ctx) => game.Draw(1 - ctx.Player, 5);
 
