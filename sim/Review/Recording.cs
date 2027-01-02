@@ -467,6 +467,7 @@ public class Recording
         foreach (var m in rec.Minions.Values) m.New = false;
         Before();
         foreach (var e in events) rec.Take(e);
+        hardened = new HashSet<int>(events.Where(e => Type(e) == "RESISTANCE").Select(e => I(e, "int1")));
         Taken(part);
         Game best = null;
         List<string> bad = null;
@@ -508,6 +509,7 @@ public class Recording
         (did, chosen) = (act, with % 4 == 0 ? null : new[] { with % 4, with / 4 % 6 });
         var turn = events.LastOrDefault(e => Type(e) == "TURN_STARTED");
         if (turn.ValueKind != JsonKind.Undefined && sim.Active != I(turn, "int2")) { sim.Active = I(turn, "int2"); sim.TurnId++; if (sim.Active == 0) sim.Round++; }
+        foreach (var m in rec.Minions.Values) if (sim.MinionAt(m.Col, m.Row) is Minion s && Faded(m, s, sim)) m.Resistance = sim.ResistanceOf(s);
         if (!rec.Over) Repair(sim);
         CheaperOnes(events, before);
         if (Keep && Type(part[part.Count - 1].Root) == "TURN_STARTED" && sim.Active == me)
@@ -542,6 +544,10 @@ public class Recording
 
     static string Show(string card, int owner, int col, int row) => $"P{owner} {card}@{col},{row}";
 
+    HashSet<int> hardened = new();        // the minions whose RESISTANCE the message tells
+    /// <summary>What a minion has only next to others (Poo) goes with them, and the server does not say so.</summary>
+    bool Faded(RecMinion m, Minion s, Game g) => s.Def.SelfAura != null && !hardened.Contains(m.Id) && g.ResistanceOf(s) < m.Resistance;
+
     List<string> Compare(Game g, int newFrom)
     {
         var bad = new List<string>();
@@ -556,7 +562,7 @@ public class Recording
             Same("armor", m.Armor, s.Armor);
             if (!g.IsWall(s) && !rec.Over) Same("mp", m.Mp, g.MpOf(s));
             Same("range", m.Range, g.RangeOf(s));
-            Same("resistance", m.Resistance, g.ResistanceOf(s));
+            if (!Faded(m, s, g)) Same("resistance", m.Resistance, g.ResistanceOf(s));
             if (m.Silenced != s.Silenced) bad.Add($"{who} silenced: recorded {m.Silenced}");
         }
         foreach (var s in g.Minions) if (!rec.Minions.Values.Any(m => m.Col == s.Col && m.Row == s.Row)) { bad.Add($"{Show(s.Card, s.Owner, s.Col, s.Row)} simulated, recorded nothing"); bad.Add(""); }
